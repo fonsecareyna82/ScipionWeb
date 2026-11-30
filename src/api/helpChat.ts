@@ -42,6 +42,7 @@ export type HelpCard =
   | HelpComparisonCard
   | HelpFocusCard
   | HelpTutorialCard
+  | HelpChoicesCard
   | HelpActionCard;
 
 // The tutor's view of where the project is on the usual road of a processing
@@ -71,6 +72,9 @@ export type HelpReportCard = { kind: "report"; projectId: number; protocolId: st
   final?: string[]; finalProtocols?: number };
 
 // The templates that take a protocol's output, for the user to choose one
+/** Answers to a question of the assistant, as buttons: the one clicked is sent as the user's answer. */
+export type HelpChoicesCard = { kind: "choices"; options: string[] };
+
 export type HelpTemplateOptions = {
   kind: "templates"; projectId: number; fromProtocolId: string; fromOutput: string;
   items: { id: string; name: string; description: string; adds: number; keySteps: string[] }[];

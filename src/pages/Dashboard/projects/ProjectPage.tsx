@@ -6631,6 +6631,21 @@ export default function ProjectPage() {
                                       focusProtocol, loadProjectResults });
   helpChatHandlersRef.current = { handleNodeDoubleClick, openFormForProtocolClass, scheduleDoubleRefresh,
                                   focusProtocol, loadProjectResults };
+  // ?newProtocol=<class> (an assistant's card, from outside the project): that protocol's form opens once the
+  // project is there
+  const linkedNewProtocol = useMemo(
+    () => new URLSearchParams(location.search).get("newProtocol"),
+    [location.search],
+  );
+  useEffect(() => {
+    if (!linkedNewProtocol || !project || !nodesLoadedOnce) return;
+    void helpChatHandlersRef.current.openFormForProtocolClass(linkedNewProtocol);
+    const params = new URLSearchParams(location.search);
+    params.delete("newProtocol");
+    navigate({ pathname: location.pathname, search: params.toString() ? `?${params}` : "" }, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedNewProtocol, project, nodesLoadedOnce]);
+
   useEffect(() => onHelpChatRequest((request) => {
     if (projectId == null || Number(request.projectId) !== Number(projectId)) return;
     const handlers = helpChatHandlersRef.current;

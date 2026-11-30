@@ -42,6 +42,7 @@ import ExternalWindowPortal, {
 
 import { MetadataViewer } from "./metadata-viewer";
 import VolumeViewer from "./volume-viewer";
+import { ImagePreviewDialog, type ImagePreviewSource } from "./image-preview-dialog";
 import Coords2dViewer, { type Coords2dDataSource } from "./coords2d-viewer";
 import IntegratedTomographyViewer from "./integrated-tomography-viewer";
 import FscViewer from "./fsc-viewer";
@@ -72,9 +73,14 @@ function normalizedKind(k?: string) {
 
 function isVolumeKind(k?: string) {
   const s = normalizedKind(k);
-  // Masks are volumes too, the tomography ones included, and so is a single subtomogram or average.
+  // 3D masks are volumes too, the tomography ones included, and so is a single subtomogram or average.
   return s === "volume" || s === "volumemask" || s === "setofvolumes" || s === "tomomask" || s === "setoftomomasks" ||
-    s === "subtomogram" || s === "averagesubtomogram";
+    s === "setofvolumemasks" || s === "subtomogram" || s === "averagesubtomogram";
+}
+
+// One 2D image (e.g. a 2D mask): shown in the image dialog, from its only slice
+function isSingleImageKind(k?: string) {
+  return normalizedKind(k) === "mask";
 }
 
 function isCoords2dKind(k?: string) {
@@ -500,6 +506,20 @@ function AnalyzeOutputDialog({ open, onClose, projectId, protocolId, protocolLab
     [],
   );
 
+  // A 2D image (e.g. a 2D mask): its only slice, rendered by the server as for a volume's slices
+  const singleImage = useMemo<ImagePreviewSource | null>(() => {
+    if (!isSingleImageKind(pointerClass) || !service.buildVolumeSliceUrl) return null;
+    return {
+      title: displayName || outputName,
+      path: outputName,
+      loadImage: async () => {
+        const url = await service.buildVolumeSliceUrl!(projectIdNum, protocolIdNum, outputName, 0, 0,
+                                                        { axis: "z", normalize: "minmax" });
+        return { url, revoke: () => URL.revokeObjectURL(url) };
+      },
+    };
+  }, [pointerClass, service, projectIdNum, protocolIdNum, outputName, displayName]);
+
   const body = useMemo(() => {
 
     if (fileInitialTable !== undefined) {
@@ -589,6 +609,10 @@ function AnalyzeOutputDialog({ open, onClose, projectId, protocolId, protocolLab
       <span className="truncate">{String(protocolLabel)}</span>
     </span>
   );
+
+  if (isSingleImageKind(pointerClass)) {
+    return open ? <ImagePreviewDialog image={singleImage} onClose={onClose} /> : null;
+  }
 
   return (
     <MuiThemeProvider

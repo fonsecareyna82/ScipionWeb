@@ -1416,7 +1416,9 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
     if (card.action === "next") {
       const shown = requestFromHelpChat({ kind: "openProtocolClass", projectId: card.projectId, className: card.nextClassName });
       if (!shown) {
-        setError(`Open project ${card.projectId} to add it.`);
+        // The project is not open: it opens with the new protocol's form
+        window.location.assign(`/project/load/${encodeURIComponent(String(card.projectId))}?newProtocol=${
+          encodeURIComponent(card.nextClassName)}`);
         return;
       }
       setState("done");
@@ -1613,6 +1615,24 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
 }
 
 /** The templates the user may start from a protocol's output: one click asks the assistant for its card. */
+/** The answers the assistant offered to its question: one click sends it as the user's answer (only under the latest
+ * answer: an earlier one's would be out of place). */
+function ChoiceButtons({ options, onAsk }: { options: string[]; onAsk: (question: string) => void }) {
+  const latest = useContext(LatestAnswer);
+  const readOnly = useContext(CardsReadOnly);
+  if (!latest || readOnly) return null;
+  return (
+    <div className="mt-2.5 flex flex-wrap gap-2" data-testid="help-choices">
+      {options.map((option) => (
+        <button key={option} type="button" onClick={() => onAsk(option)}
+                className="rounded-full border border-blue-300 bg-white px-3 py-1.5 text-left text-[14px] font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:bg-gray-900 dark:text-blue-300 dark:hover:bg-blue-950/40">
+          {option}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function TemplateOptions({ card, onAsk }: { card: HelpTemplateOptions; onAsk: (question: string) => void }) {
   return (
     <div className="mt-2 space-y-1.5">
@@ -1845,6 +1865,8 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
           ? <TutorialCard key={`u${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind === "templates"
           ? <TemplateOptions key={`t${index}`} card={card} onAsk={onAsk} /> : null)}
+        {answer.cards.map((card, index) => card.kind === "choices"
+          ? <ChoiceButtons key={`o${index}`} options={card.options} onAsk={onAsk} /> : null)}
         {answer.cards.map((card, index) => card.kind === "report" ? <ReportCard key={`r${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind === "comparison"
           ? <ComparisonCard key={`c${index}`} card={card} /> : null)}

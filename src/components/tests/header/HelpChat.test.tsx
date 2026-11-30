@@ -237,11 +237,15 @@ describe("HelpChat", () => {
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
-  it("opens the next protocol's form only in the project page that shows it", async () => {
+  it("opens the next protocol's form in the project page, or the project with it", async () => {
     await proposal({ kind: "action", action: "next", projectId: 7, protocolId: "22", label: "extract",
                      nextClassName: "Prot2D", nextLabel: "2D classification", reason: "" });
+    const assign = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, "location", { configurable: true, value: { ...original, assign } });
     fireEvent.click(screen.getByRole("button", { name: "Open its form" }));
-    expect(screen.getByText("Open project 7 to add it.")).toBeInTheDocument();
+    expect(assign).toHaveBeenCalledWith("/project/load/7?newProtocol=Prot2D");
+    Object.defineProperty(window, "location", { configurable: true, value: original });
 
     const requests: HelpChatRequest[] = [];
     const off = onHelpChatRequest((request) => requests.push(request));
@@ -870,6 +874,19 @@ describe("HelpChat", () => {
     await screen.findByText("Subset made: it keeps 200 of 451.");
     expect(helpMocks.applyHelpAction).toHaveBeenCalledWith(expect.objectContaining({
       action: "subset", conditions: [], fields: { limit: 200 } }));
+  });
+
+  it("offers the assistant's answers as buttons, sent when clicked", async () => {
+    helpMocks.askHelp.mockResolvedValueOnce({ text: "In which project?", assistant: true, steps: [],
+      cards: [{ kind: "choices", options: ["In the project Workflow_2D_Xmipp", "In the project SPA"] }] })
+      .mockResolvedValueOnce({ text: "Done", assistant: true, steps: [], cards: [] });
+    await openChat();
+    send("a circular mask of radius 60");
+    fireEvent.click(await screen.findByRole("button", { name: "In the project SPA" }));
+    await screen.findByText("Done");
+    expect(helpMocks.askHelp.mock.calls[1][0]).toBe("In the project SPA");
+    // Only under the latest answer
+    expect(screen.queryByRole("button", { name: "In the project Workflow_2D_Xmipp" })).not.toBeInTheDocument();
   });
 
   it("adds a protocol on its own, after none", async () => {

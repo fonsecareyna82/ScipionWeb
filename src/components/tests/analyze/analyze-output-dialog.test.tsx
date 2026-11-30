@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
     ctfTomoViewerSpy: vi.fn(),
     metadataViewerSpy: vi.fn(),
     fscViewerSpy: vi.fn(),
+    imagePreviewSpy: vi.fn(),
+    buildVolumeSliceUrl: vi.fn().mockResolvedValue("blob:slice"),
     fetchProtocolDetails: vi.fn().mockResolvedValue({ id: "34", status: "finished" }),
     ctfViewerSpy: vi.fn(),
     fetchIntegratedAnalyzeContext: vi.fn().mockResolvedValue({
@@ -24,6 +26,13 @@ const mocks = vi.hoisted(() => ({
         summaries: {},
         relations: { items: [] },
     }),
+}));
+
+vi.mock("@/components/analyze/image-preview-dialog", () => ({
+    ImagePreviewDialog: (props: Record<string, unknown>) => {
+        mocks.imagePreviewSpy(props);
+        return <div>Mock ImagePreviewDialog</div>;
+    },
 }));
 
 vi.mock("@/icons", () => ({
@@ -36,6 +45,7 @@ vi.mock("@/ProjectServiceContext", () => {
     const service = {
         fetchIntegratedAnalyzeContext: mocks.fetchIntegratedAnalyzeContext,
         fetchProtocolDetails: mocks.fetchProtocolDetails,
+        buildVolumeSliceUrl: mocks.buildVolumeSliceUrl,
     };
     return { useProjectService: () => service };
 });
@@ -196,7 +206,26 @@ describe("AnalyzeOutputDialog", () => {
         );
     });
 
-    it.each(["AverageSubTomogram", "SubTomogram"])("renders the volume viewer for a single %s", (className) => {
+    it("opens a 2D mask in the image dialog, from its only slice", async () => {
+        render(<AnalyzeOutputDialog {...makeProps({ outputRaw: { _class: "Mask", paramClass: "PointerParam" } })} />);
+
+        expect(screen.queryByText("Mock VolumeViewer")).not.toBeInTheDocument();
+        expect(screen.queryByText("Mock MetadataViewer")).not.toBeInTheDocument();
+        expect(screen.getByText("Mock ImagePreviewDialog")).toBeInTheDocument();
+        const calls = mocks.imagePreviewSpy.mock.calls;
+        const image = calls[calls.length - 1][0].image;
+        await image.loadImage(new AbortController().signal);
+        expect(mocks.buildVolumeSliceUrl).toHaveBeenCalledWith(expect.anything(), expect.anything(), "outputA", 0, 0,
+                                                               { axis: "z", normalize: "minmax" });
+    });
+
+    it("renders the metadata viewer for a set of 2D masks", () => {
+        render(<AnalyzeOutputDialog {...makeProps({ outputRaw: { _class: "SetOfMasks", paramClass: "PointerParam" } })} />);
+
+        expect(screen.getByText("Mock MetadataViewer")).toBeInTheDocument();
+    });
+
+    it.each(["AverageSubTomogram", "SubTomogram", "VolumeMask"])("renders the volume viewer for a single %s", (className) => {
         render(<AnalyzeOutputDialog {...makeProps({ outputRaw: { _class: className, paramClass: "PointerParam" } })} />);
 
         expect(screen.getByText("Mock VolumeViewer")).toBeInTheDocument();
