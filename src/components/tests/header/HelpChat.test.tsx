@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const helpMocks = vi.hoisted(() => ({ askHelp: vi.fn(), getHelpChatStatus: vi.fn(), applyHelpAction: vi.fn(),
-  saveReport: vi.fn(), listConversations: vi.fn(), getConversation: vi.fn(), deleteConversation: vi.fn() }));
+  saveReport: vi.fn(), listConversations: vi.fn(), getConversation: vi.fn(), deleteConversation: vi.fn(),
+  ASSISTANT_SETTINGS_CHANGED: "scipionweb:assistant-settings-changed" }));
 vi.mock("@/api/helpChat", () => helpMocks);
 // Our file dialog: saving picks the folder /data/out with the name it proposes
 vi.mock("@/components/files/SaveToServerDialog", () => ({
@@ -18,9 +19,9 @@ import HelpChat from "@/components/header/HelpChat";
 import { onHelpChatRequest, type HelpChatRequest } from "@/utils/help_chat_actions";
 import { setHelpFocus } from "@/utils/help_chat_focus";
 
-function openChat() {
+async function openChat() {
   render(<HelpChat />);
-  fireEvent.click(screen.getByRole("button", { name: "Help chat" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Help chat" }));
 }
 
 function send(question: string) {
@@ -31,11 +32,26 @@ function send(question: string) {
 describe("HelpChat", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: false });
+    // The chat is only there with the AI assistant
+    helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, dailyLimit: 0 });
     window.localStorage.clear();
     setHelpFocus(null);
   });
   afterEach(() => act(() => setHelpFocus(null)));
+
+  it("is not offered without the AI assistant, and shows once an administrator turns it on", async () => {
+    helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: false });
+    render(<HelpChat />);
+    await waitFor(() => expect(helpMocks.getHelpChatStatus).toHaveBeenCalled());
+    expect(screen.queryByRole("button", { name: "Help chat" })).not.toBeInTheDocument();
+    helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, dailyLimit: 0 });
+    act(() => { window.dispatchEvent(new Event("scipionweb:assistant-settings-changed")); });
+    expect(await screen.findByRole("button", { name: "Help chat" })).toBeInTheDocument();
+    // Turned off again: gone, also when the window comes back to the front
+    helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: false });
+    act(() => { window.dispatchEvent(new Event("focus")); });
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Help chat" })).not.toBeInTheDocument());
+  });
 
   it("asks with where the user is and shows the answer's cards", async () => {
     act(() => setHelpFocus({ projectId: 7, projectName: "Demo", protocolId: "3", protocolLabel: "motioncor" }));
@@ -48,7 +64,7 @@ describe("HelpChat", () => {
           url: "https://docs/x#share" },
       ],
     });
-    openChat();
+    await openChat();
     expect(screen.getByText("Demo · #3 motioncor")).toBeInTheDocument();
     send("dose filter");
 
@@ -71,7 +87,7 @@ describe("HelpChat", () => {
       { kind: "failure", protocolId: "5", label: "picking",
         explained: { cause: { title: "Out of GPU memory", hint: "Use another GPU" }, error: { text: "OOM", line: 12, channel: "stderr" } } },
     ] });
-    openChat();
+    await openChat();
     fireEvent.click(screen.getByRole("button", { name: "How is the project going?" }));
     fireEvent.click(await screen.findByRole("button", { name: /#5\s*picking\s*failed/ }));
 
@@ -84,7 +100,7 @@ describe("HelpChat", () => {
 
   it("says when the help could not answer, and closes with Escape", async () => {
     helpMocks.askHelp.mockRejectedValue(new Error("The help could not answer"));
-    openChat();
+    await openChat();
     expect(screen.queryByRole("button", { name: "What comes next?" })).not.toBeInTheDocument();
     send("ctf");
     await screen.findByText("The help could not answer");
@@ -100,7 +116,7 @@ describe("HelpChat", () => {
         { name: "outputVolume", type: "Volume", what: "", size: null },
       ] }],
     });
-    openChat();
+    await openChat();
     send("How many particles has #6");
     await screen.findByText("picking (#6) has 9,876 particles in outputParticles.");
     expect(screen.getByText("outputParticles")).toBeInTheDocument();
@@ -114,7 +130,7 @@ describe("HelpChat", () => {
       text: "It ran out of **GPU memory**.\n\n- Use 100 classes\n- Or a box of 200 px",
       steps: ["Read why protocol 145 failed", "Read the stderr log of protocol 145"],
     }).mockResolvedValueOnce({ assistant: true, left: 10, cards: [], text: "Yes.", steps: [] });
-    openChat();
+    await openChat();
 
     await screen.findByText("Answers with AI");
     expect(screen.getByText(/12 questions left today/)).toBeInTheDocument();
@@ -139,7 +155,7 @@ describe("HelpChat", () => {
     helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, left: 5 });
     helpMocks.askHelp.mockResolvedValue({ assistant: true, cards: [], steps: [],
                                           text: "<img src=x onerror=alert(1)> done" });
-    openChat();
+    await openChat();
     await screen.findByText("Answers with AI");
     send("hi");
     expect(await screen.findByText("<img src=x onerror=alert(1)> done")).toBeInTheDocument();
@@ -157,7 +173,7 @@ describe("HelpChat", () => {
   async function proposal(card: object) {
     helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, left: 5 });
     helpMocks.askHelp.mockResolvedValue({ assistant: true, text: "Here is my proposal.", steps: [], cards: [card] });
-    openChat();
+    await openChat();
     await screen.findByText("Answers with AI");
     send("do it");
     await screen.findByText("Here is my proposal.");
@@ -274,7 +290,7 @@ describe("HelpChat", () => {
 
   it("says nothing about questions left when there is no limit", async () => {
     helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, dailyLimit: 0 });
-    openChat();
+    await openChat();
     await screen.findByText("Answers with AI");
     expect(screen.queryByText(/left today/)).not.toBeInTheDocument();
   });
@@ -360,7 +376,7 @@ describe("HelpChat", () => {
         { id: "WH:Workflow 2D Xmipp", name: "Workflow 2D Xmipp", description: "", adds: 1, keySteps: ["2D classes"] },
       ] },
     ] }).mockResolvedValueOnce({ assistant: true, text: "Here it is.", steps: [], cards: [] });
-    openChat();
+    await openChat();
     await screen.findByText("Answers with AI");
     send("which workflows from 105?");
     expect(await screen.findByText("Adds 23 protocols · 2D classes, initial model")).toBeInTheDocument();
@@ -392,7 +408,7 @@ describe("HelpChat", () => {
       { kind: "guide", area: "installation", page: "Several machines", title: "Join a node", text: "Run node join.",
         url: "https://docs/installation/multinode/#join-a-node" },
     ] });
-    openChat();
+    await openChat();
     send("how do I add a node");
     expect(await screen.findByText("Installation · Several machines")).toBeInTheDocument();
   });
@@ -449,7 +465,7 @@ describe("HelpChat", () => {
     helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, left: 5 });
     helpMocks.askHelp.mockResolvedValueOnce({ assistant: true, text: "First.", steps: [], cards: [], conversationId: 41 })
       .mockResolvedValueOnce({ assistant: true, text: "Second.", steps: [], cards: [], conversationId: 41 });
-    openChat();
+    await openChat();
     await screen.findByText("Answers with AI");
     send("one");
     await screen.findByText("First.");
@@ -491,7 +507,7 @@ describe("HelpChat", () => {
     helpMocks.getConversation.mockResolvedValue({ id: 30, title: "t", projectId: null, messages: [
       { role: "user", text: "Earlier question", answer: null },
       { role: "assistant", text: "Earlier answer.", answer: { text: "Earlier answer.", cards: [] } }] });
-    openChat();
+    await openChat();
     expect(await screen.findByText("Earlier answer.")).toBeInTheDocument();
 
     helpMocks.listConversations.mockResolvedValue({ conversations: [{ id: 30, title: "t", projectId: null,
@@ -523,7 +539,7 @@ describe("HelpChat", () => {
                                mode: "tutor" });
     const requests: HelpChatRequest[] = [];
     const stop = onHelpChatRequest((request) => requests.push(request));
-    openChat();
+    await openChat();
     fireEvent.click(await screen.findByRole("button", { name: /Guide me step by step/ }));
 
     await screen.findByText("The movies are aligning.");

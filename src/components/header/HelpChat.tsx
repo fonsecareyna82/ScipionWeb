@@ -6,7 +6,7 @@ import { fileStem } from "@/utils/save_file";
 import SaveToServerDialog from "@/components/files/SaveToServerDialog";
 
 import {
-  applyHelpAction, askHelp, deleteConversation, getConversation, saveReport, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
+  applyHelpAction, askHelp, deleteConversation, getConversation, saveReport, getHelpChatStatus, listConversations, ASSISTANT_SETTINGS_CHANGED, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
   type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard,
@@ -1900,9 +1900,9 @@ export default function HelpChat() {
   const listRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const busy = messages.some((message) => message.from === "help" && message.waiting);
-  // Whether the questions go to the AI assistant (asked each time the chat opens: an admin may turn it on or off)
-  const [status, setStatus] = useState<HelpChatStatus>({ assistant: false });
-  const ai = status.assistant;
+  // Whether the AI assistant answers this user: without it there is no chat (null until the server says)
+  const [status, setStatus] = useState<HelpChatStatus | null>(null);
+  const ai = status?.assistant === true;
   // The conversation kept on the server that the questions go on (null: the next question starts one)
   const [conversationId, setConversationId] = useState<number | null>(null);
   // "tutor": the assistant guides the user step by step (kept with the conversation)
@@ -1964,12 +1964,21 @@ export default function HelpChat() {
     }
   }, [conversationId, keep]);
 
+  // Asked when the page loads, when the chat opens, when the window comes back to the front and when an
+  // administrator saves the assistant's settings: it may be turned on or off at any time
   useEffect(() => {
-    if (!open) return;
     let alive = true;
-    getHelpChatStatus().then((loaded) => { if (alive) setStatus(loaded); }).catch(() => undefined);
-    return () => { alive = false; };
+    const load = () => getHelpChatStatus().then((loaded) => { if (alive) setStatus(loaded); }).catch(() => undefined);
+    load();
+    window.addEventListener("focus", load);
+    window.addEventListener(ASSISTANT_SETTINGS_CHANGED, load);
+    return () => {
+      alive = false;
+      window.removeEventListener("focus", load);
+      window.removeEventListener(ASSISTANT_SETTINGS_CHANGED, load);
+    };
   }, [open]);
+  useEffect(() => { if (status && !status.assistant) setOpen(false); }, [status]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -2006,7 +2015,7 @@ export default function HelpChat() {
     (askedMode ? askHelp(text, where, history, conversationId, askedMode) : askHelp(text, where, history, conversationId))
       .then((answer) => {
         if (answer.mode) setMode(answer.mode);
-        if (answer.left !== undefined) setStatus((current) => ({ ...current, left: answer.left }));
+        if (answer.left !== undefined) setStatus((current) => current && ({ ...current, left: answer.left }));
         if (answer.conversationId) keep(answer.conversationId);
         setMessages((list) => list.map((message) => message.id === answerId
           ? { id: answerId, from: "help", answer } : message));
@@ -2026,6 +2035,9 @@ export default function HelpChat() {
   }
   const lastAnswerId = [...messages].reverse().find((message) => message.from === "help")?.id;
   const lastIsAnswer = messages.length > 0 && messages[messages.length - 1].from === "help" && !busy;
+
+  // Without the AI assistant the chat answers too little to offer it
+  if (!ai) return null;
 
   return (
     <>
@@ -2047,7 +2059,7 @@ export default function HelpChat() {
                 Help assistant
                 {ai && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[13.5px] font-medium"
-                        title={status.left !== undefined ? `${status.left} questions left today` : undefined}>
+                        title={status?.left !== undefined ? `${status.left} questions left today` : undefined}>
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" /> AI
                   </span>
                 )}
@@ -2125,7 +2137,7 @@ export default function HelpChat() {
                   or parameter to use.</p>
                 <p className="mt-1.5 text-gray-600 dark:text-gray-400">
                   I never change anything without your confirmation. Write in any language.
-                  {status.left !== undefined && ` ${status.left} question${status.left === 1 ? "" : "s"} left today.`}
+                  {status?.left !== undefined && ` ${status.left} question${status.left === 1 ? "" : "s"} left today.`}
                 </p>
               </HelpBubble>
             ) : (

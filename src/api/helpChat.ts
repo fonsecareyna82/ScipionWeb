@@ -344,9 +344,15 @@ export type AssistantSettingsPayload = Partial<Pick<AssistantSettings, "enabled"
 
 export const getAssistantSettings = () =>
   request<AssistantSettings>("/help-chat/settings", "Failed to load the assistant settings");
-export const saveAssistantSettings = (payload: AssistantSettingsPayload) =>
-  request<AssistantSettings>("/help-chat/settings", "Failed to save the assistant settings",
+/** Sent when an administrator saved the assistant's settings: the chat's button shows or hides at once. */
+export const ASSISTANT_SETTINGS_CHANGED = "scipionweb:assistant-settings-changed";
+
+export const saveAssistantSettings = async (payload: AssistantSettingsPayload) => {
+  const saved = await request<AssistantSettings>("/help-chat/settings", "Failed to save the assistant settings",
     { method: "PUT", body: JSON.stringify(payload) });
+  window.dispatchEvent(new Event(ASSISTANT_SETTINGS_CHANGED));
+  return saved;
+};
 export const listAssistantModels = (payload: AssistantSettingsPayload) =>
   request<{ models: string[] }>("/help-chat/settings/models", "Could not list the models",
     { method: "POST", body: JSON.stringify(payload) });
