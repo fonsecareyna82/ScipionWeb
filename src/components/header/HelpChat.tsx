@@ -7,7 +7,7 @@ import {
   applyHelpAction, askHelp, deleteConversation, downloadReport, getConversation, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
@@ -320,7 +320,7 @@ const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
 /** A proposal of the assistant: what would happen, and nothing until the user applies it. */
 type SimpleActionCard = Exclude<HelpActionCard, { action: "template" | "continue" | "subset" | "copyworkflow" | "reset"
   | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject" | "watch"
-  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" }>;
+  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" }>;
 
 const CARD_BOX = "mt-2 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-[14.5px] text-gray-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-gray-100";
 const CARD_EYEBROW = "text-[13.5px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300";
@@ -996,6 +996,45 @@ function ImportDetails({ card }: { card: HelpNewProjectCard | HelpAddImportCard 
         </div>
       )}
     </>
+  );
+}
+
+/** Outputs joined into one set: what goes in and how many items come out; added and launched. */
+function UnionCard({ card }: { card: HelpUnionCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const [added, setAdded] = useState("");
+  const label = "text-gray-600 dark:text-gray-400";
+  const apply = () => void run(async () => {
+    const result = await applyHelpAction({
+      action: "union", projectId: card.projectId, protocolId: "", name: card.title,
+      fields: { inputs: card.inputs.map((item) => ({ protocolId: item.protocolId, output: item.output })),
+                removeDuplicates: card.removeDuplicates } });
+    setAdded(result.newProtocolId ?? "");
+    if (result.newProtocolId) {
+      requestFromHelpChat({ kind: "focusProtocol", projectId: card.projectId, protocolId: result.newProtocolId });
+    }
+  });
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">Join into “{card.title}”</div>
+      {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
+      <ol className="mt-1.5 list-decimal space-y-0.5 pl-5">
+        {card.inputs.map((item) => (
+          <li key={`${item.protocolId}.${item.output}`}>
+            #{item.protocolId} {item.protocolLabel} · {item.output}
+            {item.size != null && <span className={label}> · {item.size.toLocaleString()}</span>}
+          </li>
+        ))}
+      </ol>
+      <div className={`mt-1.5 ${label}`}>
+        {card.removeDuplicates
+          ? `Up to ${card.total.toLocaleString()} items: one in several of them goes once.`
+          : `${card.total.toLocaleString()} items, all of them kept.`}
+      </div>
+      <CardEnd state={state} error={error} done={added ? `Added as #${added} and launched.` : "Added."}
+               applyText="Join and launch" onApply={apply} onCancel={() => setState("cancelled")} />
+    </div>
   );
 }
 
@@ -1751,6 +1790,7 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
               ? <WatchCard key={index} card={card as HelpWatchCard} />
             : card.action === "cleantmp" ? <CleanCard key={index} card={card as HelpCleanCard} />
             : card.action === "addimport" ? <AddImportCard key={index} card={card as HelpAddImportCard} />
+            : card.action === "union" ? <UnionCard key={index} card={card as HelpUnionCard} />
             : card.action === "alert" || card.action === "unalert"
               ? <AlertCard key={index} card={card as HelpAlertCard} />
             : card.action === "custom" ? <CustomCard key={index} card={card as HelpCustomCard} />

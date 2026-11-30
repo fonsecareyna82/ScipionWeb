@@ -103,6 +103,7 @@ export type HelpActionCard =
   | HelpAlertCard
   | HelpCleanCard
   | HelpAddImportCard
+  | HelpUnionCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
       title: string; next: { protocolId: string; label: string; className: string; stop: boolean }[];
@@ -156,6 +157,12 @@ export type HelpNewProjectCard = {
 // More data imported into a project that exists: launched at once when it can run as it is
 export type HelpAddImportCard = Omit<HelpNewProjectCard, "action" | "importClass" | "importTitle"> & {
   action: "addimport"; importClass: string; importTitle: string | null; launchable: boolean;
+};
+
+// Two or more outputs joined into one set (Scipion's join sets), launched when applied
+export type HelpUnionCard = {
+  kind: "action"; action: "union"; projectId: number; protocolId: string; label: string; title: string;
+  inputs: HelpCustomInput[]; type: string; total: number; removeDuplicates: boolean; reason: string;
 };
 
 // Freeing the temporary folders protocols left (never their results)
@@ -278,7 +285,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport";
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union";
   projectId: number;
   protocolId: string;
   mode?: HelpRelaunchMode;

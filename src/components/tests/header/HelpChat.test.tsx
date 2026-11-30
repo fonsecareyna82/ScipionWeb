@@ -748,6 +748,24 @@ describe("HelpChat", () => {
                 gainFile: "", samplingRate: 0.83 } });
   });
 
+  it("joins outputs into one set and launches it", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "61", started: true });
+    await proposal({ kind: "action", action: "union", projectId: 7, protocolId: "", label: "all particles",
+                     title: "all particles", type: "SetOfParticles", total: 1500, removeDuplicates: false, reason: "",
+                     inputs: [{ protocolId: "45", protocolLabel: "extract", output: "outputParticles",
+                                type: "SetOfParticles", size: 1000 },
+                              { protocolId: "52", protocolLabel: "extract 2", output: "outputParticles",
+                                type: "SetOfParticles", size: 500 }] });
+    expect(screen.getByText("Join into “all particles”")).toBeInTheDocument();
+    expect(screen.getByText(/all of them kept/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Join and launch" }));
+    await screen.findByText("Added as #61 and launched.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "union", projectId: 7, protocolId: "", name: "all particles",
+      fields: { inputs: [{ protocolId: "45", output: "outputParticles" }, { protocolId: "52", output: "outputParticles" }],
+                removeDuplicates: false } });
+  });
+
   it("frees the temporary files of protocols", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, protocols: ["5"], bytes: 2147483648 });
     await proposal({ kind: "action", action: "cleantmp", projectId: 7, protocolId: "5", label: "Workflow_2D",
