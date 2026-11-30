@@ -7,7 +7,7 @@ import {
   applyHelpAction, askHelp, deleteConversation, downloadReport, getConversation, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
@@ -313,7 +313,7 @@ const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
 /** A proposal of the assistant: what would happen, and nothing until the user applies it. */
 type SimpleActionCard = Exclude<HelpActionCard, { action: "template" | "continue" | "subset" | "copyworkflow" | "reset"
   | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject" | "watch"
-  | "unwatch" | "custom" }>;
+  | "unwatch" | "custom" | "alert" | "unalert" }>;
 
 const CARD_BOX = "mt-2 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-[14.5px] text-gray-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-gray-100";
 const CARD_EYEBROW = "text-[13.5px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300";
@@ -1069,6 +1069,43 @@ function WatchCard({ card }: { card: HelpWatchCard }) {
   );
 }
 
+/** Told in the bell when protocols end (finished, failed or stopped), or no longer. */
+function AlertCard({ card }: { card: HelpAlertCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const stop = card.action === "unalert";
+  const ids = card.protocols.map((item) => item.protocolId);
+  const names = card.protocols.map((item) => `#${item.protocolId}${item.label ? ` ${item.label}` : ""}`).join(", ");
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">
+        {stop ? `No longer tell me when ${names} end${ids.length > 1 ? "" : "s"}`
+          : `Tell me when ${names} end${ids.length > 1 ? "" : "s"}`}
+      </div>
+      {card.reason && <div className="mt-0.5 text-gray-600 dark:text-gray-400">{card.reason}</div>}
+      {!stop && (
+        <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+          {card.protocols.map((item) => (
+            <li key={item.protocolId}>
+              #{item.protocolId} {item.label} · {item.status}
+              {item.already && <span className="text-gray-600 dark:text-gray-400"> · you are already told</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!stop && (
+        <div className="mt-1.5 text-gray-600 dark:text-gray-400">
+          A notice in the bell when each one finishes, fails or is stopped.
+        </div>
+      )}
+      <CardEnd state={state} error={error} done={stop ? "You will not be told." : "I will tell you in the bell."}
+               applyText={stop ? "Stop telling me" : "Tell me"} onCancel={() => setState("cancelled")}
+               onApply={() => void run(() => applyHelpAction({ action: card.action, projectId: card.projectId,
+                                                               protocolId: card.protocolId, protocolIds: ids }))} />
+    </div>
+  );
+}
+
 /** A custom operation: what it does, what it reads, its script to check; added as a protocol and launched. */
 function CustomCard({ card }: { card: HelpCustomCard }) {
   const { state, setState, error, run } = useSimpleApply(card);
@@ -1629,6 +1666,8 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
             : card.action === "newproject" ? <NewProjectCard key={index} card={card as HelpNewProjectCard} />
             : card.action === "watch" || card.action === "unwatch"
               ? <WatchCard key={index} card={card as HelpWatchCard} />
+            : card.action === "alert" || card.action === "unalert"
+              ? <AlertCard key={index} card={card as HelpAlertCard} />
             : card.action === "custom" ? <CustomCard key={index} card={card as HelpCustomCard} />
               : <ActionCard key={index} card={card as SimpleActionCard} />)}
         <Steps steps={answer.steps ?? []} />

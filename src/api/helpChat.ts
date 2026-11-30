@@ -100,6 +100,7 @@ export type HelpActionCard =
   | HelpManyCard
   | HelpNewProjectCard
   | HelpWatchCard
+  | HelpAlertCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
       title: string; next: { protocolId: string; label: string; className: string; stop: boolean }[];
@@ -148,6 +149,12 @@ export type HelpNewProjectCard = {
   importClass: string | null; importTitle: string | null; folder: string | null; pattern: string | null;
   count: number | null; capped: boolean; examples: string[]; values: { name: string; label: string; value: number }[];
   missing: string[]; gainFile: string | null; streaming: boolean; reason: string;
+};
+
+// Told in the bell when protocols end (alert), or no more (unalert)
+export type HelpAlertCard = {
+  kind: "action"; action: "alert" | "unalert"; projectId: number; protocolId: string; label: string; reason: string;
+  protocols: { protocolId: string; label: string; status: string; already: boolean }[];
 };
 
 // Watching a project that processes in streaming (watch), or no more (unwatch)
@@ -258,7 +265,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom";
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert";
   projectId: number;
   protocolId: string;
   mode?: HelpRelaunchMode;

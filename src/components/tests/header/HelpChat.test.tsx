@@ -731,6 +731,19 @@ describe("HelpChat", () => {
     expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "watch", projectId: 7, protocolId: "", hours: 24 });
   });
 
+  it("asks to be told when protocols end", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, protocols: ["137", "140"] });
+    await proposal({ kind: "action", action: "alert", projectId: 7, protocolId: "137", label: "3D H", reason: "",
+                     protocols: [{ protocolId: "137", label: "3D H", status: "running", already: false },
+                                 { protocolId: "140", label: "refine", status: "scheduled", already: true }] });
+    expect(screen.getByText("Tell me when #137 3D H, #140 refine end")).toBeInTheDocument();
+    expect(screen.getByText(/you are already told/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Tell me" }));
+    await screen.findByText("I will tell you in the bell.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "alert", projectId: 7, protocolId: "137",
+                                                             protocolIds: ["137", "140"] });
+  });
+
   it("adds and launches a custom operation, its script shown on demand", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "61", started: true });
     await proposal({ kind: "action", action: "custom", projectId: 7, protocolId: "", label: "Negated map",
