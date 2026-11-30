@@ -495,6 +495,9 @@ function SubsetCard({ card }: { card: HelpSubsetCard }) {
       const result = await applyHelpAction({
         action: "subset", projectId: card.projectId, protocolId: card.protocolId, outputName: card.outputName,
         table: card.table, conditions: card.conditions, makes: card.makes, name: name.trim() || card.name,
+        ...(card.limit ? { fields: { limit: card.limit, ...(card.sortBy ? { sortBy: card.sortBy,
+                                                                            descending: !!card.descending } : {}) } }
+          : {}),
       });
       requestFromHelpChat({ kind: "refresh", projectId: card.projectId });
       setDone(`Subset made: it keeps ${result.kept ?? card.kept} of ${result.total ?? card.total}.`);
@@ -510,12 +513,22 @@ function SubsetCard({ card }: { card: HelpSubsetCard }) {
       <div className={CARD_EYEBROW}>Needs your confirmation</div>
       <div className="mt-0.5 font-semibold">Subset of #{card.protocolId} {card.label}, {card.outputName}</div>
       {card.reason && <div className="mt-0.5 text-gray-600 dark:text-gray-400">{card.reason}</div>}
-      <div className="mt-2">
-        <span className="font-medium">Keeps the ones with </span>
-        {card.conditions.map((condition, index) => (
-          <span key={index}>{index > 0 && " and "}<code className="rounded bg-white/70 px-1 font-mono text-[13.5px] dark:bg-gray-900">{conditionText(condition)}</code></span>
-        ))}
-      </div>
+      {card.conditions.length > 0 && (
+        <div className="mt-2">
+          <span className="font-medium">Keeps the ones with </span>
+          {card.conditions.map((condition, index) => (
+            <span key={index}>{index > 0 && " and "}<code className="rounded bg-white/70 px-1 font-mono text-[13.5px] dark:bg-gray-900">{conditionText(condition)}</code></span>
+          ))}
+        </div>
+      )}
+      {card.limit ? (
+        <div className="mt-2" data-testid="help-subset-limit">
+          <span className="font-medium">{card.conditions.length > 0 ? "Of those, only " : "Only "}the first{" "}
+            {card.limit.toLocaleString()}</span>
+          {card.sortBy ? <span> by <code className="rounded bg-white/70 px-1 font-mono text-[13.5px] dark:bg-gray-900">{card.sortBy}</code>
+            {card.descending ? ", highest first" : ", lowest first"}</span> : <span> in their order</span>}
+        </div>
+      ) : null}
       <div className="mt-1.5 text-[15px] font-semibold">
         Keeps {card.kept.toLocaleString()} of {card.total.toLocaleString()}
         <span className="font-normal text-gray-600 dark:text-gray-400"> ({card.removed.toLocaleString()} left out)</span>
@@ -1270,7 +1283,8 @@ function CustomCard({ card }: { card: HelpCustomCard }) {
     const result = await applyHelpAction({
       action: "custom", projectId: card.projectId, protocolId: "", name: card.title,
       fields: { operation: card.operation, script: card.script,
-                inputs: card.inputs.map(({ protocolId, output }) => ({ protocolId, output })) } });
+                inputs: card.inputs.map(({ protocolId, output }) => ({ protocolId, output })),
+                ...(card.samplingRate ? { samplingRate: card.samplingRate } : {}) } });
     if (result.newProtocolId) {
       setAdded(result.newProtocolId);
       requestFromHelpChat({ kind: "focusProtocol", projectId: card.projectId, protocolId: result.newProtocolId });
@@ -1282,7 +1296,13 @@ function CustomCard({ card }: { card: HelpCustomCard }) {
       <div className="mt-0.5 font-semibold">Custom operation “{card.title}”</div>
       {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
       <div className="mt-2">{card.operation}</div>
-      <div className={`mt-2 font-medium`}>{card.inputs.length === 1 ? "Input" : "Inputs, in this order"}</div>
+      {card.inputs.length === 0 && (
+        <div className="mt-2 font-medium">No inputs: it is made from nothing</div>
+      )}
+      {card.samplingRate ? <div className="mt-1">Pixel size: <strong>{card.samplingRate} Å/px</strong></div> : null}
+      {card.inputs.length > 0 && (
+        <div className={`mt-2 font-medium`}>{card.inputs.length === 1 ? "Input" : "Inputs, in this order"}</div>
+      )}
       <ol className={`mt-0.5 space-y-0.5 ${card.inputs.length > 1 ? "list-decimal pl-5" : ""}`}>
         {card.inputs.map((item) => (
           <li key={`${item.protocolId}.${item.output}`}>
@@ -1432,12 +1452,13 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
   };
 
   const title = card.action === "stop" ? `Stop ${where}`
-    : card.action === "next" ? `Add ${card.nextLabel} after ${where}`
+    : card.action === "next" ? (card.protocolId ? `Add ${card.nextLabel} after ${where}` : `Add ${card.nextLabel}`)
       : card.action === "duplicate" ? `Copy ${where}`
         : card.action === "delete" ? `Delete ${where}`
           : `${MODE_TEXT[mode].title} ${where}`;
   const doneText = card.action === "stop" ? "Stopping it."
-    : card.action === "next" ? "Its form is open: choose the input and launch it."
+    : card.action === "next" ? (card.protocolId ? "Its form is open: choose the input and launch it."
+      : "Its form is open: fill it in and launch it.")
       : card.action === "duplicate" ? `Copy${copyId ? ` #${copyId}` : ""} made${started ? " and launched" : ", not launched"}.`
         : card.action === "delete" ? "Deleted."
           : `${MODE_TEXT[mode].title} sent.`;

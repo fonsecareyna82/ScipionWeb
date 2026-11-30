@@ -859,6 +859,45 @@ describe("HelpChat", () => {
                                                              protocolIds: ["137", "140"] });
   });
 
+  it("makes a subset of the first N items, not of the ids up to N", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, kept: 200, total: 451 });
+    await proposal({ kind: "action", action: "subset", projectId: 7, protocolId: "105", label: "subset",
+                     outputName: "outputParticles", table: "objects", conditions: [], makes: "Particle",
+                     actions: ["Particle"], total: 451, kept: 200, removed: 251, examples: [],
+                     name: "first 200", reason: "", limit: 200 });
+    expect(screen.getByTestId("help-subset-limit")).toHaveTextContent("Only the first 200 in their order");
+    fireEvent.click(screen.getByRole("button", { name: "Create subset" }));
+    await screen.findByText("Subset made: it keeps 200 of 451.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith(expect.objectContaining({
+      action: "subset", conditions: [], fields: { limit: 200 } }));
+  });
+
+  it("adds a protocol on its own, after none", async () => {
+    const requests: HelpChatRequest[] = [];
+    const stop = onHelpChatRequest((request) => { requests.push(request); });
+    await proposal({ kind: "action", action: "next", projectId: 7, protocolId: "", label: "",
+                     nextClassName: "XmippProtCreateMask3D", nextLabel: "create 3d mask", reason: "A sphere" });
+    expect(screen.getByText("Add create 3d mask")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open its form" }));
+    expect(await screen.findByText("Its form is open: fill it in and launch it.")).toBeInTheDocument();
+    expect(requests).toEqual([{ kind: "openProtocolClass", projectId: 7, className: "XmippProtCreateMask3D" }]);
+    stop();
+  });
+
+  it("adds a custom operation made from nothing, with its pixel size", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "62", started: true });
+    await proposal({ kind: "action", action: "custom", projectId: 7, protocolId: "", label: "Sphere", title: "Sphere",
+                     operation: "A spherical mask of radius 40 px.", script: "pass\n", lines: 1, reason: "",
+                     inputs: [], samplingRate: 0.7 });
+    expect(screen.getByText("No inputs: it is made from nothing")).toBeInTheDocument();
+    expect(screen.getByText("0.7 Å/px")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Add and launch" }));
+    await screen.findByText("Added as #62 and launched.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "custom", projectId: 7, protocolId: "", name: "Sphere",
+      fields: { operation: "A spherical mask of radius 40 px.", script: "pass\n", inputs: [], samplingRate: 0.7 } });
+  });
+
   it("adds and launches a custom operation, its script shown on demand", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "61", started: true });
     await proposal({ kind: "action", action: "custom", projectId: 7, protocolId: "", label: "Negated map",

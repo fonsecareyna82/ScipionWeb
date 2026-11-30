@@ -203,6 +203,8 @@ export type HelpCustomInput = { protocolId: string; protocolLabel: string; outpu
 export type HelpCustomCard = {
   kind: "action"; action: "custom"; projectId: number; protocolId: string; label: string; title: string;
   operation: string; script: string; lines: number; inputs: HelpCustomInput[]; reason: string;
+  /** Pixel size (Å/px) of the maps it writes: given with no inputs, or when the user said another one. */
+  samplingRate?: number | null;
 };
 
 // A subset of an output kept by its values, made with the viewer's own action when applied
@@ -211,6 +213,8 @@ export type HelpSubsetCard = {
   kind: "action"; action: "subset"; projectId: number; protocolId: string; label: string; outputName: string;
   table: string; conditions: HelpSubsetCondition[]; makes: string; actions: string[]; total: number; kept: number;
   removed: number; examples: Record<string, unknown>[]; name: string; reason: string;
+  /** Only that many kept: the first by id, or by sortBy (lowest first, or highest with descending). */
+  limit?: number | null; sortBy?: string | null; descending?: boolean;
 };
 
 // A template to add: whole (fields to fill) or cut from an output of protocolId, linked to the project
