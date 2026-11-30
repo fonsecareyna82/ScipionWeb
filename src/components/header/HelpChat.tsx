@@ -1412,7 +1412,9 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
             ? { ...base, action: "duplicate", launch,
                 changes: Object.fromEntries(card.changes.map((change) => [change.name, change.to])) }
             : { ...base, action: "relaunch", mode, scope: scope ?? undefined,
-                changes: Object.fromEntries(card.changes.map((change) => [change.name, change.to])) });
+                changes: Object.fromEntries(card.changes.map((change) => [change.name, change.to])),
+                ...(card.queue ? { queue: { name: card.queue.name, values: card.queue.values.map(
+                  ({ name, value }) => ({ name, value })) } } : {}) });
       requestFromHelpChat({ kind: "refresh", projectId: card.projectId });
       if (card.action === "duplicate" && result.newProtocolId) setCopyId(result.newProtocolId);
       setStarted(Boolean(result.started));
@@ -1502,6 +1504,21 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
             </li>
           ))}
         </ul>
+      )}
+
+      {card.action === "relaunch" && card.queue && (
+        <div className="mt-2" data-testid="help-relaunch-queue">
+          {card.queue.name ? (
+            <>
+              <span>In the queue <strong>{card.queue.name}</strong></span>
+              {card.queue.values.length > 0 && (
+                <span className="text-gray-600 dark:text-gray-400">
+                  {": "}{card.queue.values.map((item) => `${item.label || item.name} ${item.value}`).join(" · ")}
+                </span>
+              )}
+            </>
+          ) : <span>Without a queue: on the server's own machines</span>}
+        </div>
       )}
 
       {card.action === "relaunch" && card.modes.length > 1 && (

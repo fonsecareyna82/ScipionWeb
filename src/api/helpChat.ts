@@ -83,7 +83,7 @@ export type HelpRelaunchMode = "restart" | "continue";
 export type HelpActionCard =
   | { kind: "action"; action: "relaunch"; projectId: number; protocolId: string; label: string; className: string;
       status: string; mode: HelpRelaunchMode; modes: HelpRelaunchMode[]; changes: HelpChange[]; children: HelpChild[];
-      reason: string }
+      reason: string; queue?: HelpQueueChoice }
   | { kind: "action"; action: "stop"; projectId: number; protocolId: string; label: string; className: string;
       status: string; reason: string }
   | { kind: "action"; action: "next"; projectId: number; protocolId: string; label: string; nextClassName: string;
@@ -179,6 +179,9 @@ export type HelpCleanCard = {
   kind: "action"; action: "cleantmp"; projectId: number; protocolId: string; label: string; reason: string;
   bytes: number; protocols: { protocolId: string; label: string; status: string; bytes: number; onScratch: boolean }[];
 };
+
+// The queue of the cluster a relaunch goes to: name "" runs it without a queue
+export type HelpQueueChoice = { name: string; values: { name: string; label: string; value: string }[] };
 
 // Told in the bell when protocols end (alert), or no more (unalert)
 export type HelpAlertCard = {
@@ -321,6 +324,8 @@ export type HelpActionApply = {
   chainId?: number;
   // The protocols the card listed: the server refuses if they changed
   protocolIds?: string[];
+  // A relaunch's queue: {name, values}; name "" to run it without one
+  queue?: { name: string; values: { name: string; value: string }[] };
   tag?: string;
   renames?: { field: "name" | "comment"; to: string }[];
   hours?: number;

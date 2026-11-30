@@ -771,6 +771,21 @@ describe("HelpChat", () => {
       projectId: 7, format: "pdf", directoryPath: "/data/out", filename: "Workflow_2D_report.pdf" }));
   });
 
+  it("relaunches in the queue the card says", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true });
+    await proposal({ kind: "action", action: "relaunch", projectId: 7, protocolId: "37", label: "2D",
+                     className: "Prot2D", status: "failed", mode: "restart", modes: ["restart"], changes: [],
+                     children: [], reason: "",
+                     queue: { name: "gpu", values: [{ name: "JOB_MEMORY", label: "Memory (MB)", value: "64000" },
+                                                    { name: "JOB_TIME", label: "Time (hours)", value: "12" }] } });
+    expect(screen.getByTestId("help-relaunch-queue")).toHaveTextContent(
+      "In the queue gpu: Memory (MB) 64000 · Time (hours) 12");
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() => expect(helpMocks.applyHelpAction).toHaveBeenCalledWith(expect.objectContaining({
+      action: "relaunch", queue: { name: "gpu", values: [{ name: "JOB_MEMORY", value: "64000" },
+                                                         { name: "JOB_TIME", value: "12" }] } })));
+  });
+
   it("marks an output as a final result", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true });
     await proposal({ kind: "action", action: "markresult", projectId: 7, protocolId: "145", label: "refine",
