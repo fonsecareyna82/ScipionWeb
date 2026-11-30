@@ -748,6 +748,19 @@ describe("HelpChat", () => {
                 gainFile: "", samplingRate: 0.83 } });
   });
 
+  it("marks an output as a final result", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true });
+    await proposal({ kind: "action", action: "markresult", projectId: 7, protocolId: "145", label: "refine",
+                     output: "outputVolume", type: "Volume", size: null, note: "final map, 3.2 Å", already: false,
+                     reason: "" });
+    expect(screen.getByText("Mark outputVolume of #145 refine as a final result")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Mark it" }));
+    await screen.findByText("Marked as a final result.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "markresult", projectId: 7, protocolId: "145",
+                                                             outputName: "outputVolume",
+                                                             fields: { note: "final map, 3.2 Å" } });
+  });
+
   it("joins outputs into one set and launches it", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "61", started: true });
     await proposal({ kind: "action", action: "union", projectId: 7, protocolId: "", label: "all particles",

@@ -104,6 +104,7 @@ export type HelpActionCard =
   | HelpCleanCard
   | HelpAddImportCard
   | HelpUnionCard
+  | HelpResultCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
       title: string; next: { protocolId: string; label: string; className: string; stop: boolean }[];
@@ -157,6 +158,12 @@ export type HelpNewProjectCard = {
 // More data imported into a project that exists: launched at once when it can run as it is
 export type HelpAddImportCard = Omit<HelpNewProjectCard, "action" | "importClass" | "importTitle"> & {
   action: "addimport"; importClass: string; importTitle: string | null; launchable: boolean;
+};
+
+// An output marked as a final result of the project (markresult), or no longer (unmarkresult)
+export type HelpResultCard = {
+  kind: "action"; action: "markresult" | "unmarkresult"; projectId: number; protocolId: string; label: string;
+  output: string; type: string; size?: number | null; note: string; already?: boolean; reason: string;
 };
 
 // Two or more outputs joined into one set (Scipion's join sets), launched when applied
@@ -285,7 +292,8 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union";
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "markresult"
+    | "unmarkresult";
   projectId: number;
   protocolId: string;
   mode?: HelpRelaunchMode;

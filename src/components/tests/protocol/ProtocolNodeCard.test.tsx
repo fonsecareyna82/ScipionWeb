@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import ProtocolNodeCard from "@/components/protocol/ProtocolNodeCard";
 import { ProjectTagsContext, type ProjectTagsContextValue } from "@/components/tags/ProjectTagsContext";
+import { ProjectResultsContext, resultsByProtocol } from "@/components/projects/ProjectResultsContext";
 
 const mockSetCurrentDraggedOutput = vi.fn();
 const mockUseProjectService = vi.fn();
@@ -164,6 +165,7 @@ vi.mock("lucide-react", () => {
         Pencil: makeIcon("pencil"),
         FolderOpen: makeIcon("folder-open"),
         Copy: makeIcon("copy"),
+        Star: makeIcon("star"),
         Trash2: makeIcon("trash-2"),
         FileUp: makeIcon("file-up"),
         RefreshCw: makeIcon("refresh"),
@@ -300,6 +302,45 @@ function renderComponent(
 }
 
 describe("ProtocolNodeCard", () => {
+    it("marks one of its outputs as a final result from its menu", async () => {
+        const toggle = vi.fn().mockResolvedValue(undefined);
+        const byProtocol = resultsByProtocol([{ protocolId: "12", outputName: "outputMovies", note: "",
+                                                label: null, className: null, status: null, markedBy: null,
+                                                createdAt: null }]);
+        const { rerender } = renderComponent();
+        rerender(
+            <ProjectResultsContext.Provider value={{ byProtocol, toggle }}>
+                <ProtocolNodeCard data={createProtocolData({ status: "finished", outputs: [
+                    { name: "outputMovies", pointerClass: "SetOfMovies" },
+                    { name: "outputGain", pointerClass: "Image" }] })} selectedNodeId="999" />
+            </ProjectResultsContext.Provider>,
+        );
+        // The card's dropdown and its context menu both have it
+        expect(screen.getAllByText("Final result")).toHaveLength(2);
+        const items = screen.getAllByRole("menuitemcheckbox");
+        const gain = items.find((item) => item.textContent?.includes("outputGain"))!;
+        expect(items.find((item) => item.textContent?.includes("outputMovies"))!.getAttribute("aria-checked"))
+            .toBe("true");
+        fireEvent.click(gain);
+        expect(toggle).toHaveBeenCalledWith("12", "outputGain", true);
+    });
+
+    it("shows a star when one of its outputs is a final result", () => {
+        const results = resultsByProtocol([{ protocolId: "12", outputName: "outputMovies", note: "the good session",
+                                             label: "Import Movies", className: null, status: "finished",
+                                             markedBy: null, createdAt: null }]);
+        const { rerender } = renderComponent();
+        expect(screen.queryByTestId("protocol-final-result")).toBeNull();
+        rerender(
+            <ProjectResultsContext.Provider value={{ byProtocol: results }}>
+                <ProtocolNodeCard data={createProtocolData()} selectedNodeId="999" />
+            </ProjectResultsContext.Provider>,
+        );
+        expect(screen.getByTestId("protocol-final-result").getAttribute("title"))
+            .toBe("Final result: outputMovies — the good session");
+    });
+
+
     beforeEach(() => {
         vi.clearAllMocks();
         mockWindowOpen.mockReset();

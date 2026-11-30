@@ -67,6 +67,7 @@ import {
   PickingPickResult,
   ProjectRevision,
   ProjectOverview,
+  ProjectResult,
   StreamingMonitor,
   StreamingMonitorAcquisition,
   StreamingMonitorFlow,
@@ -5189,7 +5190,32 @@ export async function fetchProjectOverview(projectId: Id): Promise<ProjectOvervi
     failed: runs(raw?.failed),
     recent: runs(raw?.recent),
     longest: runs(raw?.longest),
+    results: runs(raw?.results) as ProjectResult[],
   };
+}
+
+/** Mark an output as a final result of the project, or no longer; the results as they are now. */
+export async function changeProjectResult(projectId: Id, protocolId: string, outputName: string,
+                                          marked: boolean, note = ""): Promise<ProjectResult[]> {
+  const base = `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/results`;
+  const res = marked
+    ? await fetchWithAuth(base, { method: "POST", headers: { "Content-Type": "application/json" },
+                                  body: JSON.stringify({ protocolId, outputName, note }) })
+    : await fetchWithAuth(`${base}?${new URLSearchParams({ protocolId, outputName })}`, { method: "DELETE" });
+  if (!res.ok) throw await toApiError(res, "The final result could not be changed");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.results) ? raw.results : [];
+}
+
+/** The outputs marked as the project's final results. */
+export async function fetchProjectResults(projectId: Id): Promise<ProjectResult[]> {
+  const res = await fetchWithAuth(`${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/results`, {
+    method: "GET",
+    cache: "no-store",
+  });
+  if (!res.ok) throw await toApiError(res, "The final results could not be read");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.results) ? raw.results : [];
 }
 
 export async function fetchProtocolLaunches(projectId: Id, protocolId: Id): Promise<ProtocolLaunch[]> {

@@ -1,7 +1,7 @@
 // The project at a glance: runs by status, what runs or failed, run times and disk usage.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Clock, HardDrive, RefreshCw, X } from "lucide-react";
+import { Clock, HardDrive, RefreshCw, Star, X } from "lucide-react";
 
 import type {
   ProjectDiskUsage,
@@ -222,6 +222,26 @@ export default function ProjectOverviewPanel({
               {!overview && !overviewError && <span className="text-sm text-app-subtle">Loading…</span>}
             </div>
           </Section>
+
+          {overview && (overview.results?.length ?? 0) > 0 && (
+            <Section title="Final results">
+              <ul data-testid="overview-final-results">
+                {overview.results!.map((result) => (
+                  <li key={`${result.protocolId}.${result.outputName}`}>
+                    <button type="button" onClick={() => onOpenProtocol(String(result.protocolId))}
+                            className="flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-app-hover">
+                      <Star className="mt-0.5 h-4 w-4 flex-none" fill="#f59e0b" color="#d97706" aria-hidden="true" />
+                      <span className="min-w-0 text-sm text-app-text">
+                        <span className="font-medium">#{result.protocolId} {result.label ?? "(deleted)"}</span>
+                        <span className="text-app-subtle"> · {result.outputName}</span>
+                        {result.note && <span className="block text-app-subtle">{result.note}</span>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
 
           {overview && overview.running.length > 0 && (
             <Section title="Running">

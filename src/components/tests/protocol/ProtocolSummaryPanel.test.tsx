@@ -11,6 +11,7 @@ vi.mock("@/components/analyze/analyze-output-dialog", () => ({
   },
 }));
 
+import { ProjectResultsContext, resultsByProtocol } from "@/components/projects/ProjectResultsContext";
 import ProtocolSummaryPanel, {
   buildSummaryBlocks, parseSummaryLine, SUMMARY_POLL_MS,
 } from "@/components/protocol/ProtocolSummaryPanel";
@@ -73,6 +74,20 @@ describe("ProtocolSummaryPanel", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("says which of its outputs are final results of the project", async () => {
+    serviceMocks.fetchProtocolSummary.mockResolvedValue({ lines: ["Volume: *1*"], objects: {}, hasWarnings: false });
+    const byProtocol = resultsByProtocol([{ protocolId: "5", outputName: "outputVolume", note: "final map, 3.2 Å",
+                                            label: "refine", className: null, status: "finished", markedBy: null,
+                                            createdAt: null }]);
+    render(
+      <ProjectResultsContext.Provider value={{ byProtocol }}>
+        <ProtocolSummaryPanel projectId={7} protocolId="5" protocolLabel="refine" protocolStatus="finished" />
+      </ProjectResultsContext.Provider>,
+    );
+    expect(await screen.findByTestId("summary-final-results")).toHaveTextContent(
+      "Final result: outputVolume — final map, 3.2 Å");
   });
 
   it("shows the facts, the error in its own box, and opens the objects its lines link to", async () => {

@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { CircleAlert, FileText, MessageSquare, TriangleAlert } from "lucide-react";
+import { CircleAlert, FileText, MessageSquare, Star, TriangleAlert } from "lucide-react";
 
 import { useProjectService } from "@/ProjectServiceContext";
+import { useProtocolResults } from "@/components/projects/ProjectResultsContext";
 import AnalyzeOutputDialog from "@/components/analyze/analyze-output-dialog";
 import type { ProtocolLogPlace, ProtocolSummary, ProtocolSummaryObject } from "@/services/ProjectService";
 import ProtocolFailureBox from "./ProtocolFailureBox";
@@ -160,6 +161,7 @@ export default function ProtocolSummaryPanel({
   onShowInLog,
 }: ProtocolSummaryPanelProps) {
   const svc = useProjectService();
+  const finalResults = useProtocolResults(protocolId);
   const [summary, setSummary] = useState<ProtocolSummary | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -277,6 +279,20 @@ export default function ProtocolSummaryPanel({
   return (
     <div className="flex min-h-0 flex-1 flex-col" aria-label="Protocol summary">
       <div className="min-h-0 flex-1 overflow-auto p-3 text-sm leading-6">
+        {finalResults.length > 0 && (
+          <div className="mx-auto mb-3 flex max-w-3xl flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 dark:border-amber-800 dark:bg-amber-950/30"
+               data-testid="summary-final-results">
+            {finalResults.map((result) => (
+              <div key={result.outputName} className="flex items-start gap-2">
+                <Star className="mt-1 h-4 w-4 flex-none" fill="#f59e0b" color="#d97706" aria-hidden="true" />
+                <span>
+                  <span className="font-semibold">Final result:</span> {result.outputName}
+                  {result.note && <span className="text-muted-foreground"> — {result.note}</span>}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         {String(protocolStatus ?? "").toLowerCase() === "failed" && (
           <div className="mx-auto max-w-3xl">
             <ProtocolFailureBox projectId={projectId!} protocolId={protocolId!} protocolStatus={protocolStatus}

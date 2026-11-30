@@ -66,6 +66,7 @@ import {
   ArrowUp,
   Scan,
   Eye,
+  Star,
   Tags,
   HelpCircle,
   FileIcon,
@@ -86,6 +87,8 @@ import type {
 import type { ProtocolTag } from "@/components/tags/tagTypes";
 import TagsSubmenu, { getTagCheckState } from "@/components/tags/TagsSubmenu";
 import { useProjectTagsContext } from "@/components/tags/ProjectTagsContext";
+import { resultsTitle, useProjectResultsContext, useProtocolResults } from "@/components/projects/ProjectResultsContext";
+import FinalResultSubmenu from "@/components/projects/FinalResultSubmenu";
 import { apiErrorMessage, getReadableTextColor, normalizeTagColor, resolveAssignedTagIds } from "@/utils/protocol_tags";
 import { useProjectService } from "@/ProjectServiceContext";
 import { ProtocolRunActionDialog, runActionLabel, useProtocolRunActions } from "./ProtocolRunActions";
@@ -695,6 +698,7 @@ export default function ProtocolNodeCard({
   const isCompactView = zoomLevel <= compactThreshold;
 
   const protocolLabel = String(data.label ?? "").trim();
+  const finalResults = useProtocolResults(data.id);
   const protocolRunName = String(data.runName ?? "").trim();
 
   const headerDisplayName = isProjectNode
@@ -995,6 +999,23 @@ export default function ProtocolNodeCard({
       contentClassName={styles.menuContent}
     />
   );
+
+  // Its outputs can be marked as the project's final results once it finished
+  const resultsContext = useProjectResultsContext();
+  const resultOutputNames = useMemo(() => (Array.isArray(data.outputs) ? data.outputs : [])
+    .map((outputObj: unknown) => normalizeOutputItem(outputObj)?.name)
+    .filter((name: string | undefined): name is string => !!name), [data.outputs]);
+  const canMarkResults = !isProjectNode && !!resultsContext?.toggle && resultOutputNames.length > 0
+    && String(data.status ?? "").toLowerCase() === "finished";
+  const renderResultSubmenu = (kind: "dropdown" | "context") => canMarkResults ? (
+    <FinalResultSubmenu
+      kind={kind}
+      outputs={resultOutputNames}
+      marked={finalResults.map((result) => result.outputName)}
+      onToggle={(outputName, marked) => void resultsContext!.toggle!(String(data.id), outputName, marked)}
+      contentClassName={styles.menuContent}
+    />
+  ) : null;
 
   const handleEdit = () => onEdit?.(data.id);
   const handleRename = () => onRename?.(data.id);
@@ -1813,6 +1834,12 @@ export default function ProtocolNodeCard({
 
             {!isProjectNode && (
               <div className={styles.headerRight}>
+                {finalResults.length > 0 && (
+                  <span className="nodrag" title={resultsTitle(finalResults)} data-testid="protocol-final-result"
+                        aria-label={resultsTitle(finalResults)}>
+                    <Star className={styles.menuIcon} fill="#f59e0b" color="#d97706" />
+                  </span>
+                )}
                 <DropdownMenu modal={false} onOpenChange={onMenuOpenChange}>
                   <DropdownMenuTrigger asChild>
                     <button
@@ -2061,6 +2088,7 @@ export default function ProtocolNodeCard({
                       )}
 
                     {isMenuItemVisible("manageTags") && renderTagsSubmenu("dropdown")}
+                    {renderResultSubmenu("dropdown")}
 
                     {isMenuItemVisible("export") && (
                       <DropdownMenuItem
@@ -2926,6 +2954,7 @@ export default function ProtocolNodeCard({
           )}
 
         {isMenuItemVisible("manageTags") && renderTagsSubmenu("context")}
+        {renderResultSubmenu("context")}
 
         {isMenuItemVisible("export") && (
           <ContextMenuItem onClick={handleExport}>

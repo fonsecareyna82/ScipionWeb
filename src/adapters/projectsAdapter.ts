@@ -122,6 +122,9 @@ const defaultService: ProjectService = {
     api.fetchProjectThumbnails(toId(projectId), opts),
   fetchProjectRevision: (projectId: Id) => api.fetchProjectRevision(toId(projectId)),
   fetchProjectOverview: (projectId: Id) => api.fetchProjectOverview(toId(projectId)),
+  fetchProjectResults: (projectId: Id) => api.fetchProjectResults(toId(projectId)),
+  changeProjectResult: (projectId: Id, protocolId: string, outputName: string, marked: boolean, note?: string) =>
+    api.changeProjectResult(toId(projectId), protocolId, outputName, marked, note),
   fetchStreamingMonitor: (projectId: Id, query?: StreamingMonitorQuery) =>
     api.fetchStreamingMonitor(toId(projectId), query),
   saveStreamingMonitorThresholds: (projectId: Id, thresholds: Partial<StreamingMonitorThresholds>) =>

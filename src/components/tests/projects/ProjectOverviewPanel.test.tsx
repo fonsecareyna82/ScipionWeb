@@ -53,6 +53,15 @@ describe("ProjectOverviewPanel", () => {
     expect(formatDuration(null)).toBe("—");
   });
 
+  it("lists the final results and opens their protocol", async () => {
+    const handlers = renderPanel({ fetchOverview: vi.fn().mockResolvedValue({ ...overview, results: [
+      { protocolId: "145", outputName: "outputVolume", note: "final map, 3.2 Å", label: "refine",
+        className: "ProtRefine", status: "finished", markedBy: "Ana", createdAt: null }] }) });
+    expect(await screen.findByText("final map, 3.2 Å")).toBeTruthy();
+    fireEvent.click(screen.getByText("#145 refine"));
+    expect(handlers.onOpenProtocol).toHaveBeenCalledWith("145");
+  });
+
   it("shows the runs by status and opens one", async () => {
     const handlers = renderPanel();
     expect(await screen.findByText("4 protocols")).toBeTruthy();

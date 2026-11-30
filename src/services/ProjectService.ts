@@ -1599,7 +1599,21 @@ export type ProjectOverviewRun = {
 };
 
 /** A project at a glance. */
+/** An output marked as one of the project's final results (a star on its protocol). */
+export type ProjectResult = {
+  protocolId: string;
+  outputName: string;
+  note: string;
+  label: string | null;
+  className: string | null;
+  status: string | null;
+  markedBy: string | null;
+  createdAt: string | null;
+};
+
 export type ProjectOverview = {
+  /** The outputs marked as the project's final results. */
+  results?: ProjectResult[];
   now: string;
   protocols: number;
   counts: Record<string, number>;
@@ -2266,6 +2280,9 @@ export interface ProjectService<
   /** A fingerprint of the project graph, to tell cheaply whether it changed elsewhere. */
   fetchProjectRevision?(projectId: Id): Promise<ProjectRevision>;
   fetchProjectOverview?(projectId: Id): Promise<ProjectOverview>;
+  fetchProjectResults?(projectId: Id): Promise<ProjectResult[]>;
+  changeProjectResult?(projectId: Id, protocolId: string, outputName: string, marked: boolean,
+                       note?: string): Promise<ProjectResult[]>;
   fetchStreamingMonitor?(projectId: Id, query?: StreamingMonitorQuery): Promise<StreamingMonitor>;
   fetchTomoMonitor?(projectId: Id, query?: TomoMonitorQuery): Promise<TomoMonitor>;
   fetchTomoMonitorTiltSeries?(projectId: Id, tsId: string, query?: { tsSetId?: number | null }): Promise<{ tsId: string; tilts: TomoMonitorTilt[] }>;

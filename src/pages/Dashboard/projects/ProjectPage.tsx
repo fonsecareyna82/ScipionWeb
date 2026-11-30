@@ -84,6 +84,7 @@ import {
   type ProjectEffectiveSettings,
   type ProtocolOutputThumbnailItem,
   type ProtocolRuntimeSummary,
+  type ProjectResult,
 } from "@/services/ProjectService";
 import {
   DEFAULT_PROJECT_USER_SETTINGS,
@@ -110,6 +111,9 @@ import TagManager from "@/components/tags/TagManager";
 import TagsDialog from "@/components/tags/TagsDialog";
 import CreateTagDialog from "@/components/tags/CreateTagDialog";
 import { ProjectTagsContext, type ProjectTagsContextValue } from "@/components/tags/ProjectTagsContext";
+import {
+  ProjectResultsContext, resultsByProtocol, type ProjectResultsContextValue,
+} from "@/components/projects/ProjectResultsContext";
 import { useProjectTags } from "@/hooks/useProjectTags";
 import { applyNodeVisibility } from "@/utils/graph_node_visibility";
 import {
@@ -6596,10 +6600,32 @@ export default function ProjectPage() {
   useEffect(() => () => setHelpFocus(null), []);
 
   // What the help chat asks after the user confirms an assistant's card about this project
+  // The outputs marked as the project's final results: a star on their protocols
+  const [projectResults, setProjectResults] = useState<ProjectResult[]>([]);
+  const loadProjectResults = useCallback(async () => {
+    if (projectId == null || !svc.fetchProjectResults) return;
+    try {
+      setProjectResults(await svc.fetchProjectResults(projectId as any));
+    } catch {
+      // Without them the graph shows no stars
+    }
+  }, [projectId, svc]);
+  useEffect(() => { void loadProjectResults(); }, [loadProjectResults]);
+  const projectResultsValue = useMemo<ProjectResultsContextValue>(() => ({
+    byProtocol: resultsByProtocol(projectResults),
+    toggle: readOnly || !svc.changeProjectResult ? undefined : async (protocolId, outputName, marked) => {
+      try {
+        setProjectResults(await svc.changeProjectResult!(projectId as any, protocolId, outputName, marked));
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "The final result could not be changed");
+      }
+    },
+  }), [projectResults, readOnly, svc, projectId]);
+
   const helpChatHandlersRef = useRef({ handleNodeDoubleClick, openFormForProtocolClass, scheduleDoubleRefresh,
-                                      focusProtocol });
+                                      focusProtocol, loadProjectResults });
   helpChatHandlersRef.current = { handleNodeDoubleClick, openFormForProtocolClass, scheduleDoubleRefresh,
-                                  focusProtocol };
+                                  focusProtocol, loadProjectResults };
   useEffect(() => onHelpChatRequest((request) => {
     if (projectId == null || Number(request.projectId) !== Number(projectId)) return;
     const handlers = helpChatHandlersRef.current;
@@ -6609,7 +6635,10 @@ export default function ProjectPage() {
       if (!handlers.focusProtocol(request.protocolId)) throw new Error("Protocol not shown");
     }
     else if (request.kind === "openProtocolClass") void handlers.openFormForProtocolClass(request.className);
-    else handlers.scheduleDoubleRefresh(5000, true);
+    else {
+      handlers.scheduleDoubleRefresh(5000, true);
+      void handlers.loadProjectResults();
+    }
   }), [projectId]);
 
   const openProtocolStepsDialog = useCallback((id: string) => {
@@ -9414,6 +9443,7 @@ export default function ProjectPage() {
 
   return (
     <ProjectTagsContext.Provider value={projectTagsContextValue}>
+    <ProjectResultsContext.Provider value={projectResultsValue}>
     <div className={`projectpage-widget-root ${hostIsDark ? "dark" : ""}`}>
       <div className="h-app min-h-0 flex flex-col relative overflow-hidden bg-background text-foreground">
 
@@ -10735,6 +10765,7 @@ export default function ProjectPage() {
       {/* portalRootInsideWidgetSoDialogsInheritWidgetStyles */}
       <div ref={portalRootRef} id="projectpage-portal-root" className="pp-portalRoot" />
     </div>
+    </ProjectResultsContext.Provider>
     </ProjectTagsContext.Provider>
   );
 }
