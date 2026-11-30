@@ -101,6 +101,7 @@ export type HelpActionCard =
   | HelpNewProjectCard
   | HelpWatchCard
   | HelpAlertCard
+  | HelpCleanCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
       title: string; next: { protocolId: string; label: string; className: string; stop: boolean }[];
@@ -149,6 +150,12 @@ export type HelpNewProjectCard = {
   importClass: string | null; importTitle: string | null; folder: string | null; pattern: string | null;
   count: number | null; capped: boolean; examples: string[]; values: { name: string; label: string; value: number }[];
   missing: string[]; gainFile: string | null; streaming: boolean; reason: string;
+};
+
+// Freeing the temporary folders protocols left (never their results)
+export type HelpCleanCard = {
+  kind: "action"; action: "cleantmp"; projectId: number; protocolId: string; label: string; reason: string;
+  bytes: number; protocols: { protocolId: string; label: string; status: string; bytes: number; onScratch: boolean }[];
 };
 
 // Told in the bell when protocols end (alert), or no more (unalert)
@@ -265,7 +272,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert";
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp";
   projectId: number;
   protocolId: string;
   mode?: HelpRelaunchMode;

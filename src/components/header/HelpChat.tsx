@@ -7,7 +7,7 @@ import {
   applyHelpAction, askHelp, deleteConversation, downloadReport, getConversation, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
@@ -303,6 +303,13 @@ function Outputs({ card }: { card: Extract<HelpCard, { kind: "outputs" }> }) {
   );
 }
 
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  const exponent = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  return `${(bytes / 1024 ** exponent).toFixed(exponent === 0 ? 0 : 1)} ${units[exponent]}`;
+}
+
 const valueText = (value: unknown) => value === true ? "yes" : value === false ? "no" : String(value ?? "");
 
 const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
@@ -313,7 +320,7 @@ const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
 /** A proposal of the assistant: what would happen, and nothing until the user applies it. */
 type SimpleActionCard = Exclude<HelpActionCard, { action: "template" | "continue" | "subset" | "copyworkflow" | "reset"
   | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject" | "watch"
-  | "unwatch" | "custom" | "alert" | "unalert" }>;
+  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" }>;
 
 const CARD_BOX = "mt-2 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-[14.5px] text-gray-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-gray-100";
 const CARD_EYEBROW = "text-[13.5px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300";
@@ -1069,6 +1076,34 @@ function WatchCard({ card }: { card: HelpWatchCard }) {
   );
 }
 
+/** Freeing the temporary folders protocols left: how much each holds; their results stay. */
+function CleanCard({ card }: { card: HelpCleanCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const ids = card.protocols.map((item) => item.protocolId);
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">Free {formatBytes(card.bytes)} of temporary files in {card.label}</div>
+      {card.reason && <div className="mt-0.5 text-gray-600 dark:text-gray-400">{card.reason}</div>}
+      <ul className="mt-1.5 list-disc space-y-0.5 pl-5">
+        {card.protocols.map((item) => (
+          <li key={item.protocolId}>
+            #{item.protocolId} {item.label} · {item.status} · {formatBytes(item.bytes)}
+            {item.onScratch && <span className="text-gray-600 dark:text-gray-400"> · on the fast disk</span>}
+          </li>
+        ))}
+      </ul>
+      <div className="mt-1.5 text-gray-600 dark:text-gray-400">
+        Their results stay. A protocol continued later may redo some of its steps.
+      </div>
+      <CardEnd state={state} error={error} done={`Freed ${formatBytes(card.bytes)}.`} applyText="Free them"
+               onCancel={() => setState("cancelled")}
+               onApply={() => void run(() => applyHelpAction({ action: "cleantmp", projectId: card.projectId,
+                                                               protocolId: card.protocolId, protocolIds: ids }))} />
+    </div>
+  );
+}
+
 /** Told in the bell when protocols end (finished, failed or stopped), or no longer. */
 function AlertCard({ card }: { card: HelpAlertCard }) {
   const { state, setState, error, run } = useSimpleApply(card);
@@ -1666,6 +1701,7 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
             : card.action === "newproject" ? <NewProjectCard key={index} card={card as HelpNewProjectCard} />
             : card.action === "watch" || card.action === "unwatch"
               ? <WatchCard key={index} card={card as HelpWatchCard} />
+            : card.action === "cleantmp" ? <CleanCard key={index} card={card as HelpCleanCard} />
             : card.action === "alert" || card.action === "unalert"
               ? <AlertCard key={index} card={card as HelpAlertCard} />
             : card.action === "custom" ? <CustomCard key={index} card={card as HelpCustomCard} />

@@ -731,6 +731,19 @@ describe("HelpChat", () => {
     expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "watch", projectId: 7, protocolId: "", hours: 24 });
   });
 
+  it("frees the temporary files of protocols", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, protocols: ["5"], bytes: 2147483648 });
+    await proposal({ kind: "action", action: "cleantmp", projectId: 7, protocolId: "5", label: "Workflow_2D",
+                     reason: "", bytes: 2147483648,
+                     protocols: [{ protocolId: "5", label: "2D", status: "failed", bytes: 2147483648, onScratch: true }] });
+    expect(screen.getByText("Free 2.0 GB of temporary files in Workflow_2D")).toBeInTheDocument();
+    expect(screen.getByText(/on the fast disk/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Free them" }));
+    await screen.findByText("Freed 2.0 GB.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "cleantmp", projectId: 7, protocolId: "5",
+                                                             protocolIds: ["5"] });
+  });
+
   it("asks to be told when protocols end", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, protocols: ["137", "140"] });
     await proposal({ kind: "action", action: "alert", projectId: 7, protocolId: "137", label: "3D H", reason: "",
