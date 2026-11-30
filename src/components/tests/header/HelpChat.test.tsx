@@ -731,6 +731,23 @@ describe("HelpChat", () => {
     expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "watch", projectId: 7, protocolId: "", hours: 24 });
   });
 
+  it("imports more data into the project, launched when it can run", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "61", started: true });
+    await proposal({ kind: "action", action: "addimport", projectId: 7, protocolId: "", label: "Workflow_2D",
+                     name: "Workflow_2D", importClass: "ProtImportMovies", importTitle: "import movies",
+                     folder: "/data/session2", pattern: "*.tiff", count: 1200, capped: false, examples: ["a.tiff"],
+                     values: [{ name: "samplingRate", label: "Pixel size (Å)", value: 0.83 }], missing: [],
+                     gainFile: null, streaming: false, launchable: true, reason: "" });
+    expect(screen.getByText("Import into Workflow_2D")).toBeInTheDocument();
+    expect(screen.getByText("Import into Workflow_2D").closest("[data-testid=help-action]")).toHaveTextContent(/1.?200 found/);
+    fireEvent.click(screen.getByRole("button", { name: "Add and launch" }));
+    await screen.findByText("Added as #61 and launched.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "addimport", projectId: 7, protocolId: "",
+      fields: { data: "ProtImportMovies", folder: "/data/session2", pattern: "*.tiff", streaming: false,
+                gainFile: "", samplingRate: 0.83 } });
+  });
+
   it("frees the temporary files of protocols", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, protocols: ["5"], bytes: 2147483648 });
     await proposal({ kind: "action", action: "cleantmp", projectId: 7, protocolId: "5", label: "Workflow_2D",

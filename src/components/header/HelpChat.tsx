@@ -7,7 +7,7 @@ import {
   applyHelpAction, askHelp, deleteConversation, downloadReport, getConversation, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
@@ -320,7 +320,7 @@ const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
 /** A proposal of the assistant: what would happen, and nothing until the user applies it. */
 type SimpleActionCard = Exclude<HelpActionCard, { action: "template" | "continue" | "subset" | "copyworkflow" | "reset"
   | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject" | "watch"
-  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" }>;
+  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" }>;
 
 const CARD_BOX = "mt-2 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-[14.5px] text-gray-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-gray-100";
 const CARD_EYEBROW = "text-[13.5px] font-semibold uppercase tracking-wide text-amber-700 dark:text-amber-300";
@@ -965,6 +965,78 @@ function ManyCard({ card }: { card: HelpManyCard }) {
 }
 
 /** A new project: empty, or with the import of the data said (saved, its form opens to review it). */
+/** What an import takes: its kind, folder, files found, values and gain. */
+function ImportDetails({ card }: { card: HelpNewProjectCard | HelpAddImportCard }) {
+  const label = "text-gray-600 dark:text-gray-400";
+  return (
+    <>
+      <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+        <dt className={label}>Import</dt>
+        <dd className="first-letter:uppercase">{card.importTitle}{card.streaming ? ", in streaming" : ""}</dd>
+        {card.folder && (
+          <><dt className={label}>Folder</dt><dd className="break-all font-mono text-[13.5px]">{card.folder}</dd></>
+        )}
+        {card.pattern && (
+          <><dt className={label}>Files</dt>
+            <dd><span className="font-mono text-[13.5px]">{card.pattern}</span>:{" "}
+              <strong>{(card.count ?? 0).toLocaleString()}{card.capped ? "+" : ""}</strong> found</dd></>
+        )}
+        {card.values.map((value) => (
+          <div key={value.name} className="contents">
+            <dt className={label}>{value.label}</dt><dd>{value.value}</dd>
+          </div>
+        ))}
+        {card.gainFile && (
+          <><dt className={label}>Gain</dt><dd className="break-all font-mono text-[13.5px]">{card.gainFile}</dd></>
+        )}
+      </dl>
+      {card.examples.length > 0 && (
+        <div className={`mt-1.5 ${label}`}>
+          e.g. <span className="break-all font-mono text-[13.5px]">{card.examples.join(", ")}</span>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** More data imported into the project: added and launched at once when it can run, else its form opens. */
+function AddImportCard({ card }: { card: HelpAddImportCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const [done, setDone] = useState("");
+  const label = "text-gray-600 dark:text-gray-400";
+  const apply = () => void run(async () => {
+    const result = await applyHelpAction({
+      action: "addimport", projectId: card.projectId, protocolId: "",
+      fields: { data: card.importClass, folder: card.folder ?? "", pattern: card.pattern ?? "",
+                streaming: card.streaming, gainFile: card.gainFile ?? "",
+                ...Object.fromEntries(card.values.map((value) => [value.name, value.value])) } });
+    const added = result.newProtocolId ?? "";
+    if (added && result.started) {
+      setDone(`Added as #${added} and launched.`);
+      requestFromHelpChat({ kind: "focusProtocol", projectId: card.projectId, protocolId: added });
+    } else if (added) {
+      setDone(`Added as #${added}: its form is open.`);
+      requestFromHelpChat({ kind: "openProtocol", projectId: card.projectId, protocolId: added });
+    }
+  });
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">Import into {card.label}</div>
+      {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
+      <ImportDetails card={card} />
+      <div className={`mt-2 ${label}`}>
+        {card.launchable ? "It is added to the project and launched."
+          : `It is added to the project without launching it: its form opens for you to ${card.missing.length
+            ? `fill in ${card.missing.join(", ")}` : card.folder ? "review" : "choose the files"}, then launch it.`}
+      </div>
+      <CardEnd state={state} error={error} done={done || "Added."}
+               applyText={card.launchable ? "Add and launch" : "Add it"}
+               onApply={apply} onCancel={() => setState("cancelled")} />
+    </div>
+  );
+}
+
 function NewProjectCard({ card }: { card: HelpNewProjectCard }) {
   const { state, setState, error, run } = useSimpleApply(card);
   const apply = () => void run(async () => {
@@ -986,31 +1058,7 @@ function NewProjectCard({ card }: { card: HelpNewProjectCard }) {
       {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
       {card.importClass ? (
         <>
-          <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-            <dt className={label}>Import</dt>
-            <dd className="first-letter:uppercase">{card.importTitle}{card.streaming ? ", in streaming" : ""}</dd>
-            {card.folder && (
-              <><dt className={label}>Folder</dt><dd className="break-all font-mono text-[13.5px]">{card.folder}</dd></>
-            )}
-            {card.pattern && (
-              <><dt className={label}>Files</dt>
-                <dd><span className="font-mono text-[13.5px]">{card.pattern}</span>:{" "}
-                  <strong>{(card.count ?? 0).toLocaleString()}{card.capped ? "+" : ""}</strong> found</dd></>
-            )}
-            {card.values.map((value) => (
-              <div key={value.name} className="contents">
-                <dt className={label}>{value.label}</dt><dd>{value.value}</dd>
-              </div>
-            ))}
-            {card.gainFile && (
-              <><dt className={label}>Gain</dt><dd className="break-all font-mono text-[13.5px]">{card.gainFile}</dd></>
-            )}
-          </dl>
-          {card.examples.length > 0 && (
-            <div className={`mt-1.5 ${label}`}>
-              e.g. <span className="break-all font-mono text-[13.5px]">{card.examples.join(", ")}</span>
-            </div>
-          )}
+          <ImportDetails card={card} />
           <div className={`mt-2 ${label}`}>
             The import is added without launching it: its form opens for you to review{card.missing.length
               ? ` and fill in ${card.missing.join(", ")}` : card.folder ? "" : " and choose the files"}, then
@@ -1702,6 +1750,7 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
             : card.action === "watch" || card.action === "unwatch"
               ? <WatchCard key={index} card={card as HelpWatchCard} />
             : card.action === "cleantmp" ? <CleanCard key={index} card={card as HelpCleanCard} />
+            : card.action === "addimport" ? <AddImportCard key={index} card={card as HelpAddImportCard} />
             : card.action === "alert" || card.action === "unalert"
               ? <AlertCard key={index} card={card as HelpAlertCard} />
             : card.action === "custom" ? <CustomCard key={index} card={card as HelpCustomCard} />

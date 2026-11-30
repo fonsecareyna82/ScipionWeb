@@ -102,6 +102,7 @@ export type HelpActionCard =
   | HelpWatchCard
   | HelpAlertCard
   | HelpCleanCard
+  | HelpAddImportCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
       title: string; next: { protocolId: string; label: string; className: string; stop: boolean }[];
@@ -150,6 +151,11 @@ export type HelpNewProjectCard = {
   importClass: string | null; importTitle: string | null; folder: string | null; pattern: string | null;
   count: number | null; capped: boolean; examples: string[]; values: { name: string; label: string; value: number }[];
   missing: string[]; gainFile: string | null; streaming: boolean; reason: string;
+};
+
+// More data imported into a project that exists: launched at once when it can run as it is
+export type HelpAddImportCard = Omit<HelpNewProjectCard, "action" | "importClass" | "importTitle"> & {
+  action: "addimport"; importClass: string; importTitle: string | null; launchable: boolean;
 };
 
 // Freeing the temporary folders protocols left (never their results)
@@ -272,7 +278,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp";
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport";
   projectId: number;
   protocolId: string;
   mode?: HelpRelaunchMode;
