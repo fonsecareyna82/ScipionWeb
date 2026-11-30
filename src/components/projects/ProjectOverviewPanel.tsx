@@ -1,7 +1,7 @@
 // The project at a glance: runs by status, what runs or failed, run times and disk usage.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Clock, HardDrive, RefreshCw, Star, X } from "lucide-react";
+import { Clock, FileText, HardDrive, RefreshCw, Star, Workflow, X } from "lucide-react";
 
 import type {
   ProjectDiskUsage,
@@ -15,6 +15,8 @@ type Props = {
   fetchDiskUsage?: (opts?: { refresh?: boolean }) => Promise<ProjectDiskUsage>;
   onOpenProtocol: (protocolId: string) => void;
   onClose: () => void;
+  /** Saves the report (pdf) or the workflow file of what led to the final results. */
+  onDownloadFinalReport?: (format: "pdf" | "workflow") => Promise<void> | void;
 };
 
 const OVERVIEW_POLL_MS = 10000;
@@ -113,8 +115,22 @@ function timeAgo(iso: string | null, now: number): string {
 }
 
 export default function ProjectOverviewPanel({
-  open, fetchOverview, fetchDiskUsage, onOpenProtocol, onClose,
+  open, fetchOverview, fetchDiskUsage, onOpenProtocol, onClose, onDownloadFinalReport,
 }: Props) {
+  const [reporting, setReporting] = useState<"" | "pdf" | "workflow">("");
+  const [reportError, setReportError] = useState<string | null>(null);
+  const downloadFinalReport = async (format: "pdf" | "workflow") => {
+    if (!onDownloadFinalReport) return;
+    setReporting(format);
+    setReportError(null);
+    try {
+      await onDownloadFinalReport(format);
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : "The report could not be made");
+    } finally {
+      setReporting("");
+    }
+  };
   const [overview, setOverview] = useState<ProjectOverview | null>(null);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [disk, setDisk] = useState<ProjectDiskUsage | null>(null);
@@ -240,6 +256,22 @@ export default function ProjectOverviewPanel({
                   </li>
                 ))}
               </ul>
+              {onDownloadFinalReport && (
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void downloadFinalReport("pdf")} disabled={reporting !== ""}
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-app-border px-2.5 py-1.5 text-sm text-app-text hover:bg-app-hover disabled:opacity-50">
+                    <FileText className="h-4 w-4" aria-hidden="true" />
+                    Report of what led to them
+                  </button>
+                  <button type="button" onClick={() => void downloadFinalReport("workflow")} disabled={reporting !== ""}
+                          title="The protocols that led to them, to import and run again with the same parameters"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-app-border px-2.5 py-1.5 text-sm text-app-text hover:bg-app-hover disabled:opacity-50">
+                    <Workflow className="h-4 w-4" aria-hidden="true" />
+                    Workflow file
+                  </button>
+                </div>
+              )}
+              {reportError && <p className="mt-1 text-sm text-red-600 dark:text-red-400">{reportError}</p>}
             </Section>
           )}
 

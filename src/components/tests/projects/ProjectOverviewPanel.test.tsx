@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import ProjectOverviewPanel, { formatBytes, formatDuration } from "@/components/projects/ProjectOverviewPanel";
@@ -60,6 +60,18 @@ describe("ProjectOverviewPanel", () => {
     expect(await screen.findByText("final map, 3.2 Å")).toBeTruthy();
     fireEvent.click(screen.getByText("#145 refine"));
     expect(handlers.onOpenProtocol).toHaveBeenCalledWith("145");
+  });
+
+  it("downloads the report of what led to the final results", async () => {
+    const onDownloadFinalReport = vi.fn().mockResolvedValue(undefined);
+    renderPanel({ onDownloadFinalReport, fetchOverview: vi.fn().mockResolvedValue({ ...overview, results: [
+      { protocolId: "145", outputName: "outputVolume", note: "", label: "refine", className: null, status: null,
+        markedBy: null, createdAt: null }] }) });
+    fireEvent.click(await screen.findByRole("button", { name: "Report of what led to them" }));
+    expect(onDownloadFinalReport).toHaveBeenCalledWith("pdf");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Workflow file" })).not.toBeDisabled());
+    fireEvent.click(screen.getByRole("button", { name: "Workflow file" }));
+    expect(onDownloadFinalReport).toHaveBeenLastCalledWith("workflow");
   });
 
   it("shows the runs by status and opens one", async () => {

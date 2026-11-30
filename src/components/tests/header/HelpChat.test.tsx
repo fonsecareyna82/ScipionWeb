@@ -2,8 +2,17 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const helpMocks = vi.hoisted(() => ({ askHelp: vi.fn(), getHelpChatStatus: vi.fn(), applyHelpAction: vi.fn(),
-  downloadReport: vi.fn(), listConversations: vi.fn(), getConversation: vi.fn(), deleteConversation: vi.fn() }));
+  saveReport: vi.fn(), listConversations: vi.fn(), getConversation: vi.fn(), deleteConversation: vi.fn() }));
 vi.mock("@/api/helpChat", () => helpMocks);
+// Our file dialog: saving picks the folder /data/out with the name it proposes
+vi.mock("@/components/files/SaveToServerDialog", () => ({
+  default: ({ title, defaultFilename, save, onClose }: any) => (
+    <div role="dialog" aria-label={title}>
+      <span>{defaultFilename}</span>
+      <button type="button" onClick={() => void save("/data/out", defaultFilename).then(onClose)}>Save here</button>
+    </div>
+  ),
+}));
 
 import HelpChat from "@/components/header/HelpChat";
 import { onHelpChatRequest, type HelpChatRequest } from "@/utils/help_chat_actions";
@@ -388,22 +397,20 @@ describe("HelpChat", () => {
     expect(await screen.findByText("Installation · Several machines")).toBeInTheDocument();
   });
 
-  it("downloads the processing report and its workflow file", async () => {
-    const created: string[] = [];
-    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() });
-    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      created.push(this.download);
-    });
-    helpMocks.downloadReport.mockImplementation(async ({ format }: { format: string }) => ({
-      blob: new Blob(["x"]), filename: format === "pdf" ? "SPA_up_to_37_report.pdf" : "SPA_up_to_37_workflow.json" }));
+  it("saves the processing report and its workflow file in a folder of the server", async () => {
+    helpMocks.saveReport.mockResolvedValue({ path: "/data/out/x" });
     await proposal({ kind: "report", projectId: 7, protocolId: "37", project: "SPA", protocols: 25 });
     expect(screen.getByText("Processing report of SPA up to #37")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Download PDF" }));
-    await waitFor(() => expect(created).toEqual(["SPA_up_to_37_report.pdf"]));
-    fireEvent.click(screen.getByRole("button", { name: "Download workflow file" }));
-    await waitFor(() => expect(created).toEqual(["SPA_up_to_37_report.pdf", "SPA_up_to_37_workflow.json"]));
-    expect(helpMocks.downloadReport).toHaveBeenCalledWith({ projectId: 7, format: "pdf", protocolId: "37" });
-    click.mockRestore();
+    fireEvent.click(screen.getByRole("button", { name: "Save PDF" }));
+    expect(screen.getByRole("dialog", { name: "Save the report" })).toHaveTextContent("SPA_up_to_37_report.pdf");
+    fireEvent.click(screen.getByRole("button", { name: "Save here" }));
+    await waitFor(() => expect(helpMocks.saveReport).toHaveBeenCalledWith({
+      projectId: 7, format: "pdf", protocolId: "37", directoryPath: "/data/out", filename: "SPA_up_to_37_report.pdf" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save workflow file" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save here" }));
+    await waitFor(() => expect(helpMocks.saveReport).toHaveBeenLastCalledWith({
+      projectId: 7, format: "workflow", protocolId: "37", directoryPath: "/data/out",
+      filename: "SPA_up_to_37_workflow.json" }));
   });
 
   it("shows protocols side by side", async () => {
@@ -746,6 +753,22 @@ describe("HelpChat", () => {
       action: "addimport", projectId: 7, protocolId: "",
       fields: { data: "ProtImportMovies", folder: "/data/session2", pattern: "*.tiff", streaming: false,
                 gainFile: "", samplingRate: 0.83 } });
+  });
+
+  it("offers the report of what led to the final result, or of the whole project", async () => {
+    helpMocks.saveReport.mockResolvedValue({ path: "/data/out/x.pdf" });
+    await proposal({ kind: "report", projectId: 7, protocolId: "", project: "Workflow_2D", protocols: 40,
+                     final: ["145"], finalProtocols: 12 });
+    expect(screen.getByText(/What led to the final result \(#145\): 12 protocols/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save PDF" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save here" }));
+    await waitFor(() => expect(helpMocks.saveReport).toHaveBeenCalledWith({
+      projectId: 7, format: "pdf", final: true, directoryPath: "/data/out", filename: "Workflow_2D_final_report.pdf" }));
+    fireEvent.click(screen.getByLabelText(/The whole project/));
+    fireEvent.click(screen.getByRole("button", { name: "Save PDF" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save here" }));
+    await waitFor(() => expect(helpMocks.saveReport).toHaveBeenLastCalledWith({
+      projectId: 7, format: "pdf", directoryPath: "/data/out", filename: "Workflow_2D_report.pdf" }));
   });
 
   it("marks an output as a final result", async () => {

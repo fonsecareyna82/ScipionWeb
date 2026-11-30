@@ -66,7 +66,9 @@ export type HelpComparisonCard = {
 };
 
 // The processing report of a project (or of what led to one protocol), to download
-export type HelpReportCard = { kind: "report"; projectId: number; protocolId: string; project: string; protocols: number };
+export type HelpReportCard = { kind: "report"; projectId: number; protocolId: string; project: string; protocols: number;
+  /** The protocols of the project's final results, when marked; finalProtocols: how many led to them. */
+  final?: string[]; finalProtocols?: number };
 
 // The templates that take a protocol's output, for the user to choose one
 export type HelpTemplateOptions = {
@@ -348,7 +350,8 @@ export const testAssistant = (payload: AssistantSettingsPayload) =>
     { method: "POST", body: JSON.stringify(payload) });
 
 // The report as a PDF, or the workflow file to import and run it again: a file to save, with its name
-export async function downloadReport(payload: { projectId: number; protocolId?: string; format: "pdf" | "workflow" }):
+export async function downloadReport(payload: { projectId: number; protocolId?: string; format: "pdf" | "workflow";
+                                                 final?: boolean }):
   Promise<{ blob: Blob; filename: string }> {
   const response = await fetchWithAuth(`${BASE_URL}/help-chat/report`, {
     method: "POST",
@@ -360,6 +363,19 @@ export async function downloadReport(payload: { projectId: number; protocolId?: 
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1]
     ?? (payload.format === "pdf" ? "report.pdf" : "workflow.json");
   return { blob: await response.blob(), filename };
+}
+
+/** The report (or its workflow file) written in a folder of the file browser; where it went. */
+export async function saveReport(payload: { projectId: number; protocolId?: string; format: "pdf" | "workflow";
+                                            final?: boolean; directoryPath: string; filename: string }):
+  Promise<{ path?: string; filename?: string }> {
+  const response = await fetchWithAuth(`${BASE_URL}/help-chat/report`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) throw await buildApiError(response, "The report could not be saved");
+  return await response.json();
 }
 
 // The user's conversations with the help chat, kept on the server

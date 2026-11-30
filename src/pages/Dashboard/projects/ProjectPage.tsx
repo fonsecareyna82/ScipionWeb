@@ -3,6 +3,9 @@ import { useGraphRevisionWatch } from "@/hooks/useGraphRevisionWatch";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { setHelpFocus } from "@/utils/help_chat_focus";
 import { onHelpChatRequest } from "@/utils/help_chat_actions";
+import { fileStem } from "@/utils/save_file";
+import { saveReport } from "@/api/helpChat";
+import SaveToServerDialog from "@/components/files/SaveToServerDialog";
 import React, {
   useCallback,
   useEffect,
@@ -6602,6 +6605,8 @@ export default function ProjectPage() {
   // What the help chat asks after the user confirms an assistant's card about this project
   // The outputs marked as the project's final results: a star on their protocols
   const [projectResults, setProjectResults] = useState<ProjectResult[]>([]);
+  // Saving their report or workflow file in a folder of the file browser
+  const [finalReportSave, setFinalReportSave] = useState<"" | "pdf" | "workflow">("");
   const loadProjectResults = useCallback(async () => {
     if (projectId == null || !svc.fetchProjectResults) return;
     try {
@@ -10655,6 +10660,18 @@ export default function ProjectPage() {
             fetchDiskUsage={overviewSources.fetchDiskUsage}
             onOpenProtocol={openProtocolFromOverview}
             onClose={closeOverview}
+            onDownloadFinalReport={projectId == null ? undefined : (format) => setFinalReportSave(format)}
+          />
+        )}
+
+        {finalReportSave && projectId != null && (
+          <SaveToServerDialog
+            title={finalReportSave === "pdf" ? "Save the report of the final results" : "Save the workflow file"}
+            defaultFilename={`${fileStem(`${String(project?.name ?? "project").replace(/\/+$/, "").split("/").pop()}_final`)}${
+              finalReportSave === "pdf" ? "_report.pdf" : "_workflow.json"}`}
+            onClose={() => setFinalReportSave("")}
+            save={(directoryPath, filename) => saveReport({ projectId: Number(projectId), format: finalReportSave,
+                                                            final: true, directoryPath, filename })}
           />
         )}
 

@@ -2,9 +2,11 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { BookOpen, ChevronDown, FileText, History, Trash2, CircleAlert, ExternalLink, MessageCircleQuestionMark, RotateCcw, SendHorizontal,
   SlidersHorizontal, Sparkles, Workflow, X, CheckCircle2, Circle, CircleDashed, CircleMinus, GraduationCap, Hand, Loader2,
   LocateFixed, XCircle } from "lucide-react";
+import { fileStem } from "@/utils/save_file";
+import SaveToServerDialog from "@/components/files/SaveToServerDialog";
 
 import {
-  applyHelpAction, askHelp, deleteConversation, downloadReport, getConversation, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
+  applyHelpAction, askHelp, deleteConversation, getConversation, saveReport, getHelpChatStatus, listConversations, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
   type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard,
@@ -1599,35 +1601,15 @@ function TemplateOptions({ card, onAsk }: { card: HelpTemplateOptions; onAsk: (q
   );
 }
 
-function saveFile(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 /** The processing report, to download: the PDF (written on the server, with the methods) and the workflow file. */
 function ReportCard({ card }: { card: HelpReportCard }) {
-  const [busy, setBusy] = useState<"" | "pdf" | "workflow">("");
-  const [error, setError] = useState<string | null>(null);
-
-  const download = async (format: "pdf" | "workflow") => {
-    setBusy(format);
-    setError(null);
-    try {
-      const { blob, filename } = await downloadReport({ projectId: card.projectId, format,
-                                                        ...(card.protocolId ? { protocolId: card.protocolId } : {}) });
-      saveFile(blob, filename);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "The report could not be made");
-    } finally {
-      setBusy("");
-    }
-  };
+  const [saving, setSaving] = useState<"" | "pdf" | "workflow">("");
+  const hasFinal = (card.final?.length ?? 0) > 0;
+  // With final results marked, by default only what led to them
+  const [scope, setScope] = useState<"final" | "all">(hasFinal ? "final" : "all");
+  const final = hasFinal && scope === "final";
+  const stem = fileStem(`${card.project}${final ? "_final" : card.protocolId ? `_up_to_${card.protocolId}` : ""}`);
 
   return (
     <div className="mt-2 rounded-xl border border-gray-200 bg-gray-50 p-3 text-[14.5px] dark:border-gray-700 dark:bg-gray-800/60"
@@ -1636,20 +1618,44 @@ function ReportCard({ card }: { card: HelpReportCard }) {
         <FileText className="h-4 w-4 text-blue-600 dark:text-blue-400" aria-hidden="true" />
         Processing report of {card.project}{card.protocolId ? ` up to #${card.protocolId}` : ""}
       </div>
+      {hasFinal && (
+        <div className="mt-1.5 flex flex-col gap-1" role="radiogroup" aria-label="What the report takes">
+          <label className="flex items-center gap-2">
+            <input type="radio" name={`report-scope-${card.projectId}`} checked={scope === "final"}
+                   onChange={() => setScope("final")} />
+            What led to the final result (#{card.final!.join(", #")}): {card.finalProtocols} protocols
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name={`report-scope-${card.projectId}`} checked={scope === "all"}
+                   onChange={() => setScope("all")} />
+            The whole project: {card.protocols} protocols
+          </label>
+        </div>
+      )}
       <div className="mt-0.5 text-gray-600 dark:text-gray-400">
-        {card.protocols === 1 ? "1 protocol" : `${card.protocols} protocols`}: programs and versions, every
+        {(() => { const count = final ? card.finalProtocols ?? 0 : card.protocols;
+          return count === 1 ? "1 protocol" : `${count} protocols`; })()}: programs and versions, every
         parameter, outputs and runs, and a methods text. The workflow file runs them again with the same parameters.
       </div>
-      {error && <div className="mt-1.5 text-red-700 dark:text-red-300">{error}</div>}
       <div className="mt-2.5 flex flex-wrap gap-2">
-        <button type="button" onClick={() => void download("pdf")} disabled={busy !== ""} className={PRIMARY_BUTTON}>
-          {busy === "pdf" ? "Writing the PDF…" : "Download PDF"}
+        <button type="button" onClick={() => setSaving("pdf")} className={PRIMARY_BUTTON}>
+          Save PDF
         </button>
-        <button type="button" onClick={() => void download("workflow")} disabled={busy !== ""}
+        <button type="button" onClick={() => setSaving("workflow")}
                 className="rounded-full border border-blue-300 px-3.5 py-1.5 text-[14px] font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/40">
-          {busy === "workflow" ? "Exporting…" : "Download workflow file"}
+          Save workflow file
         </button>
       </div>
+      {saving && (
+        <SaveToServerDialog
+          title={saving === "pdf" ? "Save the report" : "Save the workflow file"}
+          defaultFilename={saving === "pdf" ? `${stem}_report.pdf` : `${stem}_workflow.json`}
+          onClose={() => setSaving("")}
+          save={(directoryPath, filename) => saveReport({
+            projectId: card.projectId, format: saving as "pdf" | "workflow", directoryPath, filename,
+            ...(card.protocolId ? { protocolId: card.protocolId } : {}), ...(final ? { final: true } : {}) })}
+        />
+      )}
     </div>
   );
 }
