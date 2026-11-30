@@ -68,6 +68,7 @@ import {
   ProjectRevision,
   ProjectOverview,
   ProjectResult,
+  ProjectImportProgress,
   StreamingMonitor,
   StreamingMonitorAcquisition,
   StreamingMonitorFlow,
@@ -589,6 +590,7 @@ export async function importProject(
     body: JSON.stringify({
       projectLocation: payload.projectLocation,
       projectName: payload.projectName,
+      ...(payload.importId ? { importId: payload.importId } : {}),
     }),
   });
 
@@ -597,6 +599,15 @@ export async function importProject(
   }
 
   return safeJson<Project>(response);
+}
+
+/** How far an import of the user has gone; null until the server has started it. */
+export async function fetchProjectImportProgress(importId: string): Promise<ProjectImportProgress | null> {
+  const response = await fetchWithAuth(`${BASE_URL}/projects/import/${encodeURIComponent(importId)}`, {
+    method: "GET", cache: "no-store" });
+  if (response.status === 404) return null;
+  if (!response.ok) throw await toApiError(response, "Could not read how the import goes");
+  return safeJson<ProjectImportProgress>(response);
 }
 
 /* ======================= PROTOCOL READS ======================= */

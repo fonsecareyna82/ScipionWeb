@@ -280,6 +280,21 @@ export type ProjectPayload = { name: string; description?: string };
 export type ImportProjectPayload = {
   projectLocation: string;
   projectName?: string;
+  /** Made for this import: how far it has gone is read with fetchProjectImportProgress. */
+  importId?: string;
+};
+
+/** How far a project import has gone: its step and how much of it is done (bytes, or protocols). */
+export type ProjectImportProgress = {
+  step: "starting" | "checking" | "counting" | "copying" | "reading" | "finishing" | "done" | "failed";
+  done: number;
+  total: number;
+  unit?: "bytes" | "protocols" | "";
+  files?: number;
+  error?: string | null;
+  startedAt?: number;
+  stepStartedAt?: number;
+  updatedAt?: number;
 };
 
 /** Volume list item used by Analyze Results. */

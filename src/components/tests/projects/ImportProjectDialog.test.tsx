@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-import ImportProjectDialog from "../../projects/ImportProjectDialog";
+import ImportProjectDialog, { describeImportProgress } from "../../projects/ImportProjectDialog";
 import toast from "react-hot-toast";
 
 vi.mock("react-hot-toast", () => ({
@@ -10,6 +10,9 @@ vi.mock("react-hot-toast", () => ({
     success: vi.fn(),
   },
 }));
+
+const progressMocks = vi.hoisted(() => ({ fetchProjectImportProgress: vi.fn() }));
+vi.mock("@/api/projects", () => progressMocks);
 
 vi.mock("@/components/files/RemoteFileDialog", () => ({
   __esModule: true,
@@ -52,6 +55,7 @@ describe("ImportProjectDialog", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    progressMocks.fetchProjectImportProgress.mockResolvedValue(null);
   });
 
   it("renders the dialog title when open", () => {
@@ -122,6 +126,7 @@ describe("ImportProjectDialog", () => {
 
     await waitFor(() => {
       expect(onImport).toHaveBeenCalledWith({
+        importId: expect.any(String),
         projectLocation: "/tmp/project",
         projectName: "Imported Alpha",
       });
@@ -158,6 +163,7 @@ describe("ImportProjectDialog", () => {
 
     await waitFor(() => {
       expect(onImport).toHaveBeenCalledWith({
+        importId: expect.any(String),
         projectLocation: "/tmp/project",
         projectName: undefined,
       });
@@ -222,5 +228,45 @@ describe("ImportProjectDialog", () => {
     expect(
       screen.queryByTestId("mock-remote-file-dialog"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows how far the import has gone while it runs", async () => {
+    let finish: () => void = () => undefined;
+    onImport.mockImplementation(() => new Promise<void>((resolve) => { finish = resolve; }));
+    progressMocks.fetchProjectImportProgress.mockResolvedValue({
+      step: "copying", done: 512 * 1024 ** 2, total: 2 * 1024 ** 3, unit: "bytes", stepStartedAt: 100,
+      updatedAt: 110 });
+    render(
+      <ImportProjectDialog
+        open={true}
+        onClose={onClose}
+        onImport={onImport}
+        resolveBrowserPaths={resolveBrowserPaths}
+        listRemoteDirectory={listRemoteDirectory}
+        previewRemoteEntry={previewRemoteEntry}
+        buildDownloadUrl={buildDownloadUrl}
+      />,
+    );
+    fireEvent.change(screen.getByPlaceholderText("/path/to/project"), { target: { value: "/tmp/project" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    const shown = await screen.findByTestId("import-progress");
+    await waitFor(() => expect(shown).toHaveTextContent("Copying its files into ScipionWeb"));
+    expect(shown).toHaveTextContent("Step 1 of 3 · 512.0 MB of 2.0 GB (25 %) · less than a minute left");
+    const importId = onImport.mock.calls[0][0].importId;
+    expect(progressMocks.fetchProjectImportProgress).toHaveBeenCalledWith(importId);
+    finish();
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+describe("describeImportProgress", () => {
+  it("says the step, how much is done and the time left", () => {
+    expect(describeImportProgress(null)).toEqual({ text: "Starting…", detail: "", percent: null });
+    expect(describeImportProgress({ step: "counting", done: 0, total: 0 }).percent).toBeNull();
+    const reading = describeImportProgress({ step: "reading", done: 30, total: 120, unit: "protocols",
+                                             stepStartedAt: 0, updatedAt: 600 });
+    expect(reading.text).toBe("Reading its protocols");
+    expect(reading.detail).toBe("Step 2 of 3 · 30 of 120 (25 %) · about 30 min left");
+    expect(reading.percent).toBe(25);
   });
 });

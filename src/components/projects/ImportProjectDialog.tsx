@@ -12,6 +12,7 @@ import {
   Typography,
   alpha,
   useTheme,
+  LinearProgress,
 } from "@mui/material";
 import { FolderOpen, X } from "lucide-react";
 import toast from "react-hot-toast";
@@ -20,7 +21,8 @@ import RemoteFileDialog, {
   RemoteEntry,
   RemotePreview,
 } from "@/components/files/RemoteFileDialog";
-import type { ImportProjectPayload } from "@/services/ProjectService";
+import type { ImportProjectPayload, ProjectImportProgress } from "@/services/ProjectService";
+import { fetchProjectImportProgress } from "@/api/projects";
 
 type ResolveBrowserPathsResult = {
   rootAbs?: string;
@@ -107,6 +109,59 @@ function extractErrorMessage(error: unknown): string {
   return "Failed to import project";
 }
 
+const POLL_MS = 1000;
+
+const STEP_TEXT: Record<string, string> = {
+  starting: "Starting…",
+  checking: "Checking the project…",
+  counting: "Counting its files…",
+  copying: "Copying its files into ScipionWeb",
+  reading: "Reading its protocols",
+  finishing: "Finishing…",
+};
+// The steps with a size, numbered for the user
+const STEP_NUMBER: Record<string, number> = { counting: 1, copying: 1, reading: 2, finishing: 3 };
+
+function formatSize(bytes: number): string {
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = Math.max(0, bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`;
+}
+
+function formatLeft(seconds: number): string {
+  if (seconds < 60) return "less than a minute left";
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `about ${minutes} min left`;
+  const hours = Math.floor(minutes / 60);
+  return `about ${hours} h ${minutes % 60} min left`;
+}
+
+/** What the window says of the import: the step, how much of it is done (0-100, null when unknown) and the
+ *  time left, from the speed so far in that step. */
+export function describeImportProgress(progress: ProjectImportProgress | null): {
+  text: string; detail: string; percent: number | null } {
+  if (!progress) return { text: STEP_TEXT.starting, detail: "", percent: null };
+  const text = STEP_TEXT[progress.step] ?? STEP_TEXT.starting;
+  const number = STEP_NUMBER[progress.step];
+  const stepLabel = number ? `Step ${number} of 3 · ` : "";
+  if (!progress.total || progress.total <= 0) return { text, detail: stepLabel.replace(/ · $/, ""), percent: null };
+  const done = Math.min(progress.done, progress.total);
+  const percent = Math.round((done / progress.total) * 100);
+  const amount = progress.unit === "bytes" ? `${formatSize(done)} of ${formatSize(progress.total)}`
+    : `${done} of ${progress.total}`;
+  let left = "";
+  const elapsed = (progress.updatedAt ?? 0) - (progress.stepStartedAt ?? 0);
+  if (done > 0 && elapsed > 2 && done < progress.total) {
+    left = ` · ${formatLeft(((progress.total - done) * elapsed) / done)}`;
+  }
+  return { text, detail: `${stepLabel}${amount} (${percent} %)${left}`, percent };
+}
+
 export default function ImportProjectDialog({
   open,
   onClose,
@@ -123,6 +178,7 @@ export default function ImportProjectDialog({
   const [projectLocation, setProjectLocation] = useState("");
   const [projectName, setProjectName] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<ProjectImportProgress | null>(null);
   const [openBrowser, setOpenBrowser] = useState(false);
   const [browserDialogKey, setBrowserDialogKey] = useState(0);
   const browserRootAbsRef = useRef("");
@@ -240,20 +296,40 @@ export default function ImportProjectDialog({
     if (!trimmedLocation) return;
 
     setSubmitting(true);
+    setProgress(null);
+    // Asked every second while the import runs, to show how far it has gone
+    const importId = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    let polling = true;
+    const poll = async () => {
+      while (polling) {
+        try {
+          const state = await fetchProjectImportProgress(importId);
+          if (polling && state) setProgress(state);
+        } catch {
+          // The import itself says if something went wrong
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, POLL_MS));
+      }
+    };
+    void poll();
 
     try {
       await onImport({
         projectLocation: trimmedLocation,
         projectName: projectName.trim() || undefined,
+        importId,
       });
 
       onClose();
     } catch (error: unknown) {
       toast.error(extractErrorMessage(error));
     } finally {
+      polling = false;
       setSubmitting(false);
+      setProgress(null);
     }
   };
+  const shown = describeImportProgress(progress);
 
   return (
     <>
@@ -407,6 +483,20 @@ export default function ImportProjectDialog({
                 sx={textFieldSx}
               />
             </Box>
+
+            {submitting && (
+              <Box data-testid="import-progress" aria-live="polite">
+                <Typography sx={{ fontSize: 14.5, fontWeight: 700, color: "text.primary" }}>{shown.text}</Typography>
+                <LinearProgress
+                  variant={shown.percent === null ? "indeterminate" : "determinate"}
+                  value={shown.percent ?? 0}
+                  sx={{ mt: 1, height: 8, borderRadius: 4 }}
+                />
+                {shown.detail && (
+                  <Typography sx={{ mt: 0.75, fontSize: 13.5, color: "text.secondary" }}>{shown.detail}</Typography>
+                )}
+              </Box>
+            )}
           </Stack>
         </DialogContent>
 
