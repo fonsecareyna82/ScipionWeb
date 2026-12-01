@@ -117,6 +117,7 @@ export type HelpActionCard =
   | HelpCleanCard
   | HelpAddImportCard
   | HelpUnionCard
+  | HelpShareCard
   | HelpResultCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
@@ -180,6 +181,14 @@ export type HelpResultCard = {
 };
 
 // Two or more outputs joined into one set (Scipion's join sets), launched when applied
+// Sharing the project: who was found for each name said (only the user sees them) and the access level
+export type HelpShareLevel = "view" | "work" | "manage";
+export type HelpShareMatch = { kind: "user" | "group"; id: number; name: string; email?: string; institution?: string };
+export type HelpShareCard = {
+  kind: "action"; action: "share"; projectId: number; protocolId: string; label: string; project: string;
+  level: HelpShareLevel; found: { asked: string; matches: HelpShareMatch[] }[]; reason: string;
+};
+
 export type HelpUnionCard = {
   kind: "action"; action: "union"; projectId: number; protocolId: string; label: string; title: string;
   inputs: HelpCustomInput[]; type: string; total: number; removeDuplicates: boolean; reason: string;
@@ -316,7 +325,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "prepare" | "markresult"
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "prepare" | "share" | "markresult"
     | "unmarkresult";
   projectId: number;
   protocolId: string;
@@ -353,7 +362,7 @@ export type HelpActionApply = {
 
 // Runs what the user confirmed; checked again on the server with the user's permissions
 export const applyHelpAction = (payload: HelpActionApply) =>
-  request<{ ok: boolean; newProtocolId?: string; chainId?: number; created?: string[]; launched?: string[];
+  request<{ ok: boolean; newProtocolId?: string; users?: number; groups?: number; level?: string; chainId?: number; created?: string[]; launched?: string[];
             errors?: string[]; kept?: number; total?: number; made?: string[]; classItems?: number | null; started?: boolean; protocols?: number;
             tag?: string; newTag?: boolean; tagged?: string[]; untagged?: string[]; done?: string[];
             failed?: { protocolId: string; error: string }[]; projectId?: number; until?: string }>("/help-chat/actions/apply", "The action could not be applied",

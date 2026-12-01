@@ -898,6 +898,23 @@ describe("HelpChat", () => {
       action: "subset", conditions: [], fields: { limit: 200 } }));
   });
 
+  it("shares the project with the one picked when a name matches several", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, level: "view", users: 1, groups: 1 });
+    await proposal({ kind: "action", action: "share", projectId: 7, protocolId: "", label: "SPA", project: "SPA",
+                     level: "work", reason: "",
+                     found: [{ asked: "ana", matches: [
+                               { kind: "user", id: 2, name: "Ana García", email: "ana.garcia@lab.org" },
+                               { kind: "user", id: 3, name: "Ana López", email: "ana.lopez@lab.org" }] },
+                             { asked: "facility", matches: [{ kind: "group", id: 10, name: "Cryo-EM facility" }] }] });
+    expect(screen.getByText("Cryo-EM facility (group)")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Who is ana"), { target: { value: "user:3" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Only look at it" }));
+    fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    await screen.findByText(/Shared with 2 \(only look at it\)/);
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "share", projectId: 7, protocolId: "", fields: { level: "view", userIds: [3], groupIds: [10] } });
+  });
+
   it("makes the classes and their particles from one card", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, kept: 12, total: 50, made: ["Class2D", "Particle"] });
     await proposal({ kind: "action", action: "subset", projectId: 7, protocolId: "31", label: "2D classes",

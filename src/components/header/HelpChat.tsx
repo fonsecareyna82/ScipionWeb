@@ -9,7 +9,7 @@ import {
   applyHelpAction, askHelp, deleteConversation, getConversation, saveReport, getHelpChatStatus, listConversations, ASSISTANT_SETTINGS_CHANGED, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard, type HelpShareCard, type HelpShareLevel, type HelpShareMatch,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
@@ -322,7 +322,7 @@ const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
 /** A proposal of the assistant: what would happen, and nothing until the user applies it. */
 type SimpleActionCard = Exclude<HelpActionCard, { action: "template" | "continue" | "subset" | "copyworkflow" | "reset"
   | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject" | "watch"
-  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "markresult"
+  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "share" | "markresult"
   | "unmarkresult" }>;
 
 const CARD_BOX = "mt-2 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-[14.5px] text-gray-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-gray-100";
@@ -827,9 +827,9 @@ function useSimpleApply(card: { projectId: number }) {
   return { state, setState, error, run };
 }
 
-function CardEnd({ state, error, done, applyText, onApply, onCancel }: {
+function CardEnd({ state, error, done, applyText, onApply, onCancel, disabled = false }: {
   state: "open" | "applying" | "done" | "cancelled"; error: string | null; done: string; applyText: string;
-  onApply: () => void; onCancel: () => void }) {
+  onApply: () => void; onCancel: () => void; disabled?: boolean }) {
   const readOnly = useContext(CardsReadOnly);
   return (
     <>
@@ -839,7 +839,7 @@ function CardEnd({ state, error, done, applyText, onApply, onCancel }: {
       ) : state === "cancelled" ? (
         <div className="mt-2 text-gray-500 dark:text-gray-400">Cancelled: nothing was done.</div>
       ) : (
-        <CardButtons state={state} applyText={applyText} onApply={onApply} onCancel={onCancel} />
+        <CardButtons state={state} applyText={applyText} onApply={onApply} onCancel={onCancel} disabled={disabled} />
       )}
     </>
   );
@@ -1057,6 +1057,77 @@ function ResultCard({ card }: { card: HelpResultCard }) {
 }
 
 /** Outputs joined into one set: what goes in and how many items come out; added and launched. */
+const SHARE_LEVELS: { value: HelpShareLevel; text: string }[] = [
+  { value: "view", text: "Only look at it" }, { value: "work", text: "Work in it" }, { value: "manage", text: "Manage it" },
+];
+
+/** Sharing the project: who was found for each name (the user picks when one matches several) and the access. */
+function ShareCard({ card }: { card: HelpShareCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const readOnly = useContext(CardsReadOnly);
+  const [level, setLevel] = useState<HelpShareLevel>(card.level);
+  // A name with one match is taken; with several, the user picks (none at first)
+  const [picked, setPicked] = useState<Record<string, string>>(() => Object.fromEntries(
+    card.found.filter((item) => item.matches.length === 1)
+      .map((item) => [item.asked, `${item.matches[0].kind}:${item.matches[0].id}`])));
+  const label = "text-gray-600 dark:text-gray-400";
+  const chosen = Object.values(picked).filter(Boolean);
+  const ids = (kind: string) => [...new Set(chosen.filter((key) => key.startsWith(`${kind}:`))
+    .map((key) => Number(key.split(":")[1])))];
+  const apply = () => void run(async () => {
+    await applyHelpAction({ action: "share", projectId: card.projectId, protocolId: "",
+                            fields: { level, userIds: ids("user"), groupIds: ids("group") } });
+  });
+  const who = (match: HelpShareMatch) => match.kind === "group" ? `${match.name} (group)`
+    : `${match.name}${match.email ? ` · ${match.email}` : ""}${match.institution ? ` · ${match.institution}` : ""}`;
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">Share {card.project || `project ${card.projectId}`}</div>
+      {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
+      <div className="mt-2 space-y-1.5">
+        {card.found.map((item) => (
+          <div key={item.asked}>
+            {item.matches.length === 0 ? (
+              <span className="text-red-700 dark:text-red-300">Nobody found for “{item.asked}”.</span>
+            ) : item.matches.length === 1 ? (
+              <span><span className={label}>“{item.asked}”: </span><strong>{who(item.matches[0])}</strong></span>
+            ) : (
+              <label className="block">
+                <span className={label}>“{item.asked}” matches {item.matches.length}: choose one</span>
+                <select value={picked[item.asked] ?? ""} disabled={state !== "open" || readOnly}
+                        aria-label={`Who is ${item.asked}`}
+                        onChange={(event) => setPicked((current) => ({ ...current, [item.asked]: event.target.value }))}
+                        className="mt-0.5 block w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-[14.5px] dark:border-gray-700 dark:bg-gray-950">
+                  <option value="">Nobody</option>
+                  {item.matches.map((match) => (
+                    <option key={`${match.kind}:${match.id}`} value={`${match.kind}:${match.id}`}>{who(match)}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Access">
+        {SHARE_LEVELS.map((option) => (
+          <button key={option.value} type="button" role="radio" aria-checked={level === option.value}
+                  disabled={state !== "open" || readOnly} onClick={() => setLevel(option.value)}
+                  className={`rounded-lg border px-2.5 py-1 text-[13.5px] ${level === option.value
+                    ? "border-blue-500 bg-blue-50 font-semibold text-blue-800 dark:bg-blue-950/40 dark:text-blue-200"
+                    : "border-gray-300 dark:border-gray-700"}`}>
+            {option.text}
+          </button>
+        ))}
+      </div>
+      <CardEnd state={state} error={error} done={`Shared with ${chosen.length} (${SHARE_LEVELS.find(
+                 (option) => option.value === level)?.text.toLowerCase()}); they get a notice.`}
+               applyText="Share" onApply={apply} onCancel={() => setState("cancelled")}
+               disabled={chosen.length === 0} />
+    </div>
+  );
+}
+
 function UnionCard({ card }: { card: HelpUnionCard }) {
   const { state, setState, error, run } = useSimpleApply(card);
   const [added, setAdded] = useState("");
@@ -1942,6 +2013,7 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
             : card.action === "cleantmp" ? <CleanCard key={index} card={card as HelpCleanCard} />
             : card.action === "addimport" ? <AddImportCard key={index} card={card as HelpAddImportCard} />
             : card.action === "union" ? <UnionCard key={index} card={card as HelpUnionCard} />
+            : card.action === "share" ? <ShareCard key={index} card={card as HelpShareCard} />
             : card.action === "markresult" || card.action === "unmarkresult"
               ? <ResultCard key={index} card={card as HelpResultCard} />
             : card.action === "alert" || card.action === "unalert"
