@@ -385,6 +385,26 @@ describe("MetadataViewer", () => {
         await waitFor(() => expect(screen.queryByText("Loading rows…")).not.toBeInTheDocument());
     });
 
+    it("asks rows ahead on a short scroll without the loading notice, which redraws the table", async () => {
+        serviceMocks.fetchOutputMetadataTables.mockResolvedValue([{ name: "particles", alias: "Particles", rowCount: 2000 }]);
+        let release: () => void = () => undefined;
+        serviceMocks.fetchMetadataTableWindow.mockImplementation(async (_p, _r, _o, _t, options) => {
+            if (options.offset > 0) await new Promise<void>((resolve) => { release = resolve; });
+            return {
+                offset: options.offset,
+                rows: Array.from({ length: options.limit }, (_, i) => ({ rowId: options.offset + i + 1, values: [options.offset + i + 1, `item ${options.offset + i}`] })),
+            };
+        });
+        renderViewer();
+        expect(await screen.findByText("item 0")).toBeInTheDocument();
+        const calls = serviceMocks.fetchMetadataTableWindow.mock.calls.length;
+        // A few rows down: the rows on screen are still among the ones shown
+        fireEvent.scroll(screen.getByLabelText("Metadata rows"), { target: { scrollTop: 30 * 32 } });
+        await waitFor(() => expect(serviceMocks.fetchMetadataTableWindow.mock.calls.length).toBeGreaterThan(calls));
+        expect(screen.queryByText("Loading rows…")).not.toBeInTheDocument();
+        release();
+    });
+
     it("shows the first rows again when scrolled back to the top", async () => {
         serviceMocks.fetchOutputMetadataTables.mockResolvedValue([{ name: "particles", alias: "Particles", rowCount: 2000 }]);
         serviceMocks.fetchMetadataTableWindow.mockImplementation(async (_p, _r, _o, _t, options) => ({

@@ -1724,6 +1724,12 @@ function useVirtualTableWindow(params: {
   const [windowOffset, setWindowOffset] = useState(0);
   const [windowLoading, setWindowLoading] = useState(false);
   const [windowError, setWindowError] = useState<string | null>(null);
+  // The rows shown now (first index and how many): a window asked ahead while they still cover the view needs
+  // no "Loading rows…", whose every change redraws the whole table and made the scroll jerk
+  const shownWindowRef = useRef<{ offset: number; count: number }>({ offset: 0, count: 0 });
+  useEffect(() => {
+    shownWindowRef.current = { offset: windowOffset, count: windowRows.length };
+  }, [windowOffset, windowRows.length]);
 
   const windowRequestInFlightRef = useRef(false);
   const pendingWindowOffsetRef = useRef<number | null>(null);
@@ -1779,6 +1785,14 @@ function useVirtualTableWindow(params: {
     }
   }, []);
 
+  /** Whether the rows asked for are seen before they come: the view (a third into the window) is not among the
+   * rows shown now. */
+  const leavesBlank = useCallback((offset: number, limit: number) => {
+    const shown = shownWindowRef.current;
+    const viewStart = offset + Math.floor(limit / 3);
+    return shown.count === 0 || viewStart < shown.offset || viewStart >= shown.offset + shown.count;
+  }, []);
+
   const loadWindow = useCallback(
     async (requestedOffset: number) => {
       if (!selectedTable || totalRows <= 0) return;
@@ -1812,7 +1826,7 @@ function useVirtualTableWindow(params: {
         }
         pendingWindowOffsetRef.current = clampedOffset;
         // Waiting for rows that are not shown yet: say so (the rows of a far scroll stay blank until they come)
-        setWindowLoading(true);
+        if (leavesBlank(clampedOffset, limit)) setWindowLoading(true);
         return;
       }
 
@@ -1823,7 +1837,7 @@ function useVirtualTableWindow(params: {
       inFlightOffsetRef.current = clampedOffset; // trackInFlightOffset
 
       // Also when scrolling past the rows shown: until the new ones come, their places are blank
-      setWindowLoading(true);
+      if (leavesBlank(clampedOffset, limit)) setWindowLoading(true);
 
       setWindowError(null);
 
@@ -1907,6 +1921,7 @@ function useVirtualTableWindow(params: {
       svcRef,
       sortBy,
       sortAsc,
+      leavesBlank,
     ],
   );
 
