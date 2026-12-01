@@ -219,6 +219,10 @@ export type HelpSubsetCard = {
   removed: number; examples: Record<string, unknown>[]; name: string; reason: string;
   /** Only that many kept: the first by id, or by sortBy (lowest first, or highest with descending). */
   limit?: number | null; sortBy?: string | null; descending?: boolean;
+  /** Other things made from the same rows, one subset each (the classes and their particles). */
+  also?: string[];
+  /** How many items the kept classes hold (a set of classes only). */
+  classItems?: number | null;
 };
 
 // A template to add: whole (fields to fill) or cut from an output of protocolId, linked to the project
@@ -328,6 +332,7 @@ export type HelpActionApply = {
   table?: string;
   conditions?: HelpSubsetCondition[];
   makes?: string;
+  alsoMakes?: string[];
   name?: string;
   chainId?: number;
   // The protocols the card listed: the server refuses if they changed
@@ -342,7 +347,7 @@ export type HelpActionApply = {
 // Runs what the user confirmed; checked again on the server with the user's permissions
 export const applyHelpAction = (payload: HelpActionApply) =>
   request<{ ok: boolean; newProtocolId?: string; chainId?: number; created?: string[]; launched?: string[];
-            errors?: string[]; kept?: number; total?: number; started?: boolean; protocols?: number;
+            errors?: string[]; kept?: number; total?: number; made?: string[]; classItems?: number | null; started?: boolean; protocols?: number;
             tag?: string; newTag?: boolean; tagged?: string[]; untagged?: string[]; done?: string[];
             failed?: { protocolId: string; error: string }[]; projectId?: number; until?: string }>("/help-chat/actions/apply", "The action could not be applied",
     { method: "POST", body: JSON.stringify(payload) });

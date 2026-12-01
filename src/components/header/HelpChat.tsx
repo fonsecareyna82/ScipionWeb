@@ -487,6 +487,8 @@ function SubsetCard({ card }: { card: HelpSubsetCard }) {
   const [state, setState] = useState<"open" | "applying" | "done" | "cancelled">("open");
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState("");
+  // What applying makes: one subset each (e.g. the classes and their particles)
+  const made = [card.makes, ...(card.also ?? []).filter((item) => item !== card.makes)];
 
   const apply = async () => {
     setState("applying");
@@ -495,12 +497,15 @@ function SubsetCard({ card }: { card: HelpSubsetCard }) {
       const result = await applyHelpAction({
         action: "subset", projectId: card.projectId, protocolId: card.protocolId, outputName: card.outputName,
         table: card.table, conditions: card.conditions, makes: card.makes, name: name.trim() || card.name,
+        ...(made.length > 1 ? { alsoMakes: made.slice(1) } : {}),
         ...(card.limit ? { fields: { limit: card.limit, ...(card.sortBy ? { sortBy: card.sortBy,
                                                                             descending: !!card.descending } : {}) } }
           : {}),
       });
       requestFromHelpChat({ kind: "refresh", projectId: card.projectId });
-      setDone(`Subset made: it keeps ${result.kept ?? card.kept} of ${result.total ?? card.total}.`);
+      setDone(made.length > 1
+        ? `Subsets made (${made.join(", ")}): they keep ${result.kept ?? card.kept} of ${result.total ?? card.total}.`
+        : `Subset made: it keeps ${result.kept ?? card.kept} of ${result.total ?? card.total}.`);
       setState("done");
     } catch (e) {
       setError(e instanceof Error ? e.message : "The subset could not be made");
@@ -534,8 +539,15 @@ function SubsetCard({ card }: { card: HelpSubsetCard }) {
         <span className="font-normal text-gray-600 dark:text-gray-400"> ({card.removed.toLocaleString()} left out)</span>
       </div>
       <div className="mt-0.5 text-gray-600 dark:text-gray-400">
-        It makes a new subset of {card.makes}; the output it comes from stays as it is.
+        {made.length > 1
+          ? <>It makes {made.length} new subsets, one of each: {made.join(", ")}; the output it comes from stays as it is.</>
+          : <>It makes a new subset of {card.makes}; the output it comes from stays as it is.</>}
       </div>
+      {card.classItems != null && (
+        <div className="mt-0.5 text-gray-600 dark:text-gray-400" data-testid="help-subset-items">
+          The kept classes hold {card.classItems.toLocaleString()} items.
+        </div>
+      )}
       <label className="mt-2 block">
         <span className="text-gray-700 dark:text-gray-300">Name of the subset</span>
         <input value={name} disabled={state !== "open"} onChange={(event) => setName(event.target.value)}
@@ -549,7 +561,7 @@ function SubsetCard({ card }: { card: HelpSubsetCard }) {
       ) : (
         <div className="mt-2.5 flex flex-wrap gap-2">
           <button type="button" onClick={() => void apply()} disabled={state === "applying"} className={PRIMARY_BUTTON}>
-            {state === "applying" ? "Making it…" : "Create subset"}
+            {state === "applying" ? "Making it…" : made.length > 1 ? "Create subsets" : "Create subset"}
           </button>
           <button type="button" onClick={() => setState("cancelled")} disabled={state === "applying"} className={QUIET_BUTTON}>
             Cancel

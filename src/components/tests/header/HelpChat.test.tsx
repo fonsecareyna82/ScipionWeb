@@ -876,6 +876,21 @@ describe("HelpChat", () => {
       action: "subset", conditions: [], fields: { limit: 200 } }));
   });
 
+  it("makes the classes and their particles from one card", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, kept: 12, total: 50, made: ["Class2D", "Particle"] });
+    await proposal({ kind: "action", action: "subset", projectId: 7, protocolId: "31", label: "2D classes",
+                     outputName: "outputClasses", table: "objects",
+                     conditions: [{ column: "_size", op: ">", value: "500" }], makes: "Class2D", also: ["Particle"],
+                     classItems: 48300, actions: ["Class2D", "Particle", "Averages"], total: 50, kept: 12, removed: 38,
+                     examples: [], name: "good classes", reason: "" });
+    expect(screen.getByText(/It makes 2 new subsets, one of each: Class2D, Particle/)).toBeInTheDocument();
+    expect(screen.getByTestId("help-subset-items")).toHaveTextContent(`The kept classes hold ${(48300).toLocaleString()} items.`);
+    fireEvent.click(screen.getByRole("button", { name: "Create subsets" }));
+    await screen.findByText("Subsets made (Class2D, Particle): they keep 12 of 50.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith(expect.objectContaining({
+      action: "subset", makes: "Class2D", alsoMakes: ["Particle"] }));
+  });
+
   it("offers the assistant's answers as buttons, sent when clicked", async () => {
     helpMocks.askHelp.mockResolvedValueOnce({ text: "In which project?", assistant: true, steps: [],
       cards: [{ kind: "choices", options: ["In the project Workflow_2D_Xmipp", "In the project SPA"] }] })
