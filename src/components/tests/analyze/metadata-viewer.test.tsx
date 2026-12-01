@@ -364,6 +364,27 @@ describe("MetadataViewer", () => {
         await waitFor(() => expect(serviceMocks.fetchMetadataTableWindow.mock.calls.length).toBeGreaterThan(calls));
     });
 
+    it("says it is loading the rows of a far scroll until they come", async () => {
+        serviceMocks.fetchOutputMetadataTables.mockResolvedValue([{ name: "particles", alias: "Particles", rowCount: 2000 }]);
+        let release: () => void = () => undefined;
+        serviceMocks.fetchMetadataTableWindow.mockImplementation(async (_p, _r, _o, _t, options) => {
+            // The far window takes its time, as a big Set on a busy server does
+            if (options.offset > 0) await new Promise<void>((resolve) => { release = resolve; });
+            return {
+                offset: options.offset,
+                rows: Array.from({ length: options.limit }, (_, i) => ({ rowId: options.offset + i + 1, values: [options.offset + i + 1, `item ${options.offset + i}`] })),
+            };
+        });
+        renderViewer();
+        expect(await screen.findByText("item 0")).toBeInTheDocument();
+        expect(screen.queryByText("Loading rows…")).not.toBeInTheDocument();
+        fireEvent.scroll(screen.getByLabelText("Metadata rows"), { target: { scrollTop: 6400 } });
+        expect(await screen.findByText("Loading rows…")).toBeInTheDocument();
+        release();
+        expect(await screen.findByText("item 200")).toBeInTheDocument();
+        await waitFor(() => expect(screen.queryByText("Loading rows…")).not.toBeInTheDocument());
+    });
+
     it("shows the first rows again when scrolled back to the top", async () => {
         serviceMocks.fetchOutputMetadataTables.mockResolvedValue([{ name: "particles", alias: "Particles", rowCount: 2000 }]);
         serviceMocks.fetchMetadataTableWindow.mockImplementation(async (_p, _r, _o, _t, options) => ({

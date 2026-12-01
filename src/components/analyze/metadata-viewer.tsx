@@ -1811,20 +1811,19 @@ function useVirtualTableWindow(params: {
           return;
         }
         pendingWindowOffsetRef.current = clampedOffset;
+        // Waiting for rows that are not shown yet: say so (the rows of a far scroll stay blank until they come)
+        setWindowLoading(true);
         return;
       }
 
       const requestEpoch = windowEpochRef.current;
       const controller = new AbortController();
       windowAbortRef.current = controller;
-      const showLoading = !hasWindowRowsRef.current;
-
       windowRequestInFlightRef.current = true;
       inFlightOffsetRef.current = clampedOffset; // trackInFlightOffset
 
-      if (showLoading) {
-        setWindowLoading(true);
-      }
+      // Also when scrolling past the rows shown: until the new ones come, their places are blank
+      setWindowLoading(true);
 
       setWindowError(null);
 
@@ -1889,7 +1888,7 @@ function useVirtualTableWindow(params: {
         windowRequestInFlightRef.current = false;
         inFlightOffsetRef.current = null;
 
-        if (showLoading && !shouldLoadPending) {
+        if (!shouldLoadPending) {
           setWindowLoading(false);
         }
 
