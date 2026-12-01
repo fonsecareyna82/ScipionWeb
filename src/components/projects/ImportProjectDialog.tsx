@@ -22,7 +22,7 @@ import RemoteFileDialog, {
   RemotePreview,
 } from "@/components/files/RemoteFileDialog";
 import type { ImportProjectPayload, ProjectImportProgress } from "@/services/ProjectService";
-import { fetchProjectImportProgress } from "@/api/projects";
+import { fetchProjectImportProgress, stopProjectImport } from "@/api/projects";
 
 type ResolveBrowserPathsResult = {
   rootAbs?: string;
@@ -118,6 +118,7 @@ const STEP_TEXT: Record<string, string> = {
   copying: "Copying its files into ScipionWeb",
   reading: "Reading its protocols",
   finishing: "Finishing…",
+  stopped: "Stopping the import…",
 };
 // The steps with a size, numbered for the user
 const STEP_NUMBER: Record<string, number> = { counting: 1, copying: 1, reading: 2, finishing: 3 };
@@ -179,6 +180,10 @@ export default function ImportProjectDialog({
   const [projectName, setProjectName] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState<ProjectImportProgress | null>(null);
+  // The import going on (its id), and the stop: asked to confirm, then asked to the server
+  const importIdRef = useRef("");
+  const stoppingRef = useRef(false);
+  const [stop, setStop] = useState<"" | "confirm" | "stopping">("");
   const [openBrowser, setOpenBrowser] = useState(false);
   const [browserDialogKey, setBrowserDialogKey] = useState(0);
   const browserRootAbsRef = useRef("");
@@ -299,6 +304,8 @@ export default function ImportProjectDialog({
     setProgress(null);
     // Asked every second while the import runs, to show how far it has gone
     const importId = `i${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    importIdRef.current = importId;
+    setStop("");
     let polling = true;
     const poll = async () => {
       while (polling) {
@@ -322,11 +329,32 @@ export default function ImportProjectDialog({
 
       onClose();
     } catch (error: unknown) {
-      toast.error(extractErrorMessage(error));
+      if (stoppingRef.current) {
+        toast.success("The import was stopped: what it had copied is being removed.");
+        onClose();
+      } else {
+        toast.error(extractErrorMessage(error));
+      }
     } finally {
       polling = false;
+      stoppingRef.current = false;
+      importIdRef.current = "";
+      setStop("");
       setSubmitting(false);
       setProgress(null);
+    }
+  };
+  const handleStop = async () => {
+    if (!importIdRef.current) return;
+    setStop("stopping");
+    stoppingRef.current = true;
+    try {
+      await stopProjectImport(importIdRef.current);
+    } catch (error: unknown) {
+      // It may have just ended: it says so itself
+      stoppingRef.current = false;
+      setStop("");
+      toast.error(extractErrorMessage(error));
     }
   };
   const shown = describeImportProgress(progress);
@@ -456,6 +484,18 @@ export default function ImportProjectDialog({
                   lineHeight: 1.5,
                 }}
               >
+                <strong>Only for projects made with the desktop Scipion</strong> (the folder that holds its{" "}
+                <code>project.sqlite</code>). A ScipionWeb project needs no import: it is already here, and it is
+                shared from its menu.
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{
+                  mt: 0.75,
+                  color: theme.palette.text.secondary,
+                  lineHeight: 1.5,
+                }}
+              >
                 The project will be copied into the ScipionWeb workspace.
                 The original project will not be modified.
               </Typography>
@@ -492,8 +532,32 @@ export default function ImportProjectDialog({
                   value={shown.percent ?? 0}
                   sx={{ mt: 1, height: 8, borderRadius: 4 }}
                 />
-                {shown.detail && (
+                {shown.detail && stop !== "stopping" && (
                   <Typography sx={{ mt: 0.75, fontSize: 13.5, color: "text.secondary" }}>{shown.detail}</Typography>
+                )}
+                {stop === "stopping" ? (
+                  <Typography sx={{ mt: 1, fontSize: 14, fontWeight: 600, color: "warning.main" }}>
+                    Stopping the import and removing what it copied…
+                  </Typography>
+                ) : stop === "confirm" ? (
+                  <Box sx={{ mt: 1.25, display: "flex", alignItems: "center", flexWrap: "wrap", gap: 1 }}>
+                    <Typography sx={{ fontSize: 14, color: "text.primary" }}>
+                      Stop it? What it has copied is removed; the original project stays as it is.
+                    </Typography>
+                    <Button size="small" variant="contained" color="error" onClick={() => void handleStop()}
+                            sx={{ textTransform: "none", fontWeight: 700, fontSize: 14, boxShadow: "none" }}>
+                      Yes, stop it
+                    </Button>
+                    <Button size="small" variant="outlined" onClick={() => setStop("")}
+                            sx={{ textTransform: "none", fontWeight: 700, fontSize: 14 }}>
+                      Go on
+                    </Button>
+                  </Box>
+                ) : (
+                  <Button size="small" variant="outlined" color="error" onClick={() => setStop("confirm")}
+                          sx={{ mt: 1.25, textTransform: "none", fontWeight: 700, fontSize: 14 }}>
+                    Stop the import
+                  </Button>
                 )}
               </Box>
             )}

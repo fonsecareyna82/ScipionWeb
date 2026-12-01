@@ -11,7 +11,7 @@ vi.mock("react-hot-toast", () => ({
   },
 }));
 
-const progressMocks = vi.hoisted(() => ({ fetchProjectImportProgress: vi.fn() }));
+const progressMocks = vi.hoisted(() => ({ fetchProjectImportProgress: vi.fn(), stopProjectImport: vi.fn() }));
 vi.mock("@/api/projects", () => progressMocks);
 
 vi.mock("@/components/files/RemoteFileDialog", () => ({
@@ -256,6 +256,33 @@ describe("ImportProjectDialog", () => {
     expect(progressMocks.fetchProjectImportProgress).toHaveBeenCalledWith(importId);
     finish();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+describe("ImportProjectDialog stop", () => {
+  it("stops the import after asking, and says what it does", async () => {
+    let fail: (error: Error) => void = () => undefined;
+    const onImport = vi.fn((_payload: { importId?: string }) => new Promise<void>((_, reject) => { fail = reject; }));
+    const onClose = vi.fn();
+    progressMocks.fetchProjectImportProgress.mockResolvedValue({ step: "copying", done: 1, total: 10, unit: "bytes" });
+    progressMocks.stopProjectImport.mockImplementation(async () => {
+      fail(new Error("The import was stopped: what it had copied is being removed"));
+    });
+    render(<ImportProjectDialog open={true} onClose={onClose} onImport={onImport} resolveBrowserPaths={vi.fn()}
+                                listRemoteDirectory={vi.fn()} previewRemoteEntry={vi.fn()} buildDownloadUrl={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText("/path/to/project"), { target: { value: "/tmp/project" } });
+    fireEvent.click(screen.getByRole("button", { name: "Import" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Stop the import" }));
+    expect(screen.getByText(/What it has copied is removed; the original project stays as it is/)).toBeTruthy();
+    // Going on keeps it
+    fireEvent.click(screen.getByRole("button", { name: "Go on" }));
+    expect(progressMocks.stopProjectImport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stop the import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, stop it" }));
+    await waitFor(() => expect(progressMocks.stopProjectImport).toHaveBeenCalledWith(onImport.mock.calls[0]?.[0]?.importId));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(toast.success).toHaveBeenCalledWith("The import was stopped: what it had copied is being removed.");
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });
 

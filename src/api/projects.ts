@@ -601,6 +601,13 @@ export async function importProject(
   return safeJson<Project>(response);
 }
 
+/** Ask an import of the user to stop: it undoes what it did (its copy removed in the background). */
+export async function stopProjectImport(importId: string): Promise<void> {
+  const response = await fetchWithAuth(`${BASE_URL}/projects/import/${encodeURIComponent(importId)}/stop`, {
+    method: "POST" });
+  if (!response.ok) throw await toApiError(response, "The import could not be stopped");
+}
+
 /** How far an import of the user has gone; null until the server has started it. */
 export async function fetchProjectImportProgress(importId: string): Promise<ProjectImportProgress | null> {
   const response = await fetchWithAuth(`${BASE_URL}/projects/import/${encodeURIComponent(importId)}`, {
