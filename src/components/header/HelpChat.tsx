@@ -1425,6 +1425,32 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
   const activeChildren = children.filter((child) => child.active);
 
   const apply = async () => {
+    if (card.action === "next" && card.prepare) {
+      setState("applying");
+      setError(null);
+      try {
+        const result = await applyHelpAction({
+          action: "prepare", projectId: card.projectId, protocolId: card.protocolId,
+          changes: Object.fromEntries((card.changes ?? []).map((change) => [change.name, change.to])),
+          fields: { className: card.nextClassName,
+                    inputs: (card.links ?? []).map(({ param, protocolId, output }) => ({ param, protocolId, output })) },
+        });
+        const newId = String(result.newProtocolId ?? "");
+        setCopyId(newId || null);
+        requestFromHelpChat({ kind: "refresh", projectId: card.projectId });
+        if (newId && !requestFromHelpChat({ kind: "openProtocol", projectId: card.projectId, protocolId: newId })) {
+          // The project is not open: it opens on the new protocol with its form
+          window.location.assign(`/project/load/${encodeURIComponent(String(card.projectId))}?protocol=${
+            encodeURIComponent(newId)}&form=1`);
+          return;
+        }
+        setState("done");
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "The protocol could not be prepared");
+        setState("open");
+      }
+      return;
+    }
     if (card.action === "next") {
       const shown = requestFromHelpChat({ kind: "openProtocolClass", projectId: card.projectId, className: card.nextClassName });
       if (!shown) {
@@ -1471,12 +1497,14 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
         : card.action === "delete" ? `Delete ${where}`
           : `${MODE_TEXT[mode].title} ${where}`;
   const doneText = card.action === "stop" ? "Stopping it."
-    : card.action === "next" ? (card.protocolId ? "Its form is open: choose the input and launch it."
-      : "Its form is open: fill it in and launch it.")
+    : card.action === "next" ? (card.prepare
+      ? `Protocol${copyId ? ` #${copyId}` : ""} is saved with these values, not launched: check its form and launch it.`
+      : card.protocolId ? "Its form is open: choose the input and launch it."
+        : "Its form is open: fill it in and launch it.")
       : card.action === "duplicate" ? `Copy${copyId ? ` #${copyId}` : ""} made${started ? " and launched" : ", not launched"}.`
         : card.action === "delete" ? "Deleted."
           : `${MODE_TEXT[mode].title} sent.`;
-  const applyText = card.action === "next" ? "Open its form" : card.action === "delete" ? "Delete"
+  const applyText = card.action === "next" ? (card.prepare ? "Prepare it" : "Open its form") : card.action === "delete" ? "Delete"
     : card.action === "duplicate" ? (launch ? "Copy and launch" : "Make the copy") : "Apply";
 
   return (
@@ -1530,12 +1558,27 @@ function ActionCard({ card }: { card: SimpleActionCard }) {
         </div>
       )}
 
-      {(card.action === "relaunch" || card.action === "duplicate") && card.changes.length > 0 && (
+      {card.action === "next" && card.prepare && (
+        <div className="mt-2 text-gray-600 dark:text-gray-400">
+          A new protocol, saved and not launched: its form opens for you to check it and launch it.
+        </div>
+      )}
+      {card.action === "next" && (card.links ?? []).length > 0 && (
+        <ul className="mt-2 space-y-0.5" data-testid="help-next-links">
+          {(card.links ?? []).map((link) => (
+            <li key={link.param}>
+              {link.label}: <strong>#{link.protocolId} {link.output}</strong>
+            </li>
+          ))}
+        </ul>
+      )}
+      {(card.action === "relaunch" || card.action === "duplicate" || card.action === "next")
+        && (card.changes ?? []).length > 0 && (
         <ul className="mt-2 space-y-0.5">
-          {card.changes.map((change) => (
+          {(card.changes ?? []).map((change) => (
             <li key={change.name}>
-              {change.label}: <span className="text-gray-500 line-through dark:text-gray-400">{valueText(change.from)}</span>
-              {" → "}<strong>{valueText(change.to)}</strong>
+              {change.label}: <span className="text-gray-500 line-through dark:text-gray-400">{change.fromText ?? valueText(change.from)}</span>
+              {" → "}<strong>{change.toText ?? valueText(change.to)}</strong>
             </li>
           ))}
         </ul>

@@ -237,6 +237,28 @@ describe("HelpChat", () => {
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
   });
 
+  it("prepares the next protocol filled in, saved and not launched, and opens its form", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, newProtocolId: "61" });
+    await proposal({ kind: "action", action: "next", projectId: 7, protocolId: "31", label: "subset",
+                     nextClassName: "ProtRefine", nextLabel: "3D refine", reason: "", prepare: true,
+                     links: [{ param: "inputParticles", label: "Input particles", protocolId: "31",
+                               output: "outputParticles", type: "SetOfParticles" }],
+                     changes: [{ name: "maskDiameter", label: "Mask diameter", from: 200, to: 180 },
+                               { name: "solvent", label: "Solvent", from: 0, to: 2, fromText: "none", toText: "smooth" }] });
+    expect(screen.getByTestId("help-next-links")).toHaveTextContent("Input particles: #31 outputParticles");
+    expect(screen.getByText("smooth")).toBeInTheDocument();
+    const requests: HelpChatRequest[] = [];
+    const off = onHelpChatRequest((request) => requests.push(request));
+    fireEvent.click(screen.getByRole("button", { name: "Prepare it" }));
+    await screen.findByText(/Protocol #61 is saved with these values, not launched/);
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "prepare", projectId: 7, protocolId: "31", changes: { maskDiameter: 180, solvent: 2 },
+      fields: { className: "ProtRefine", inputs: [{ param: "inputParticles", protocolId: "31", output: "outputParticles" }] },
+    });
+    expect(requests).toContainEqual({ kind: "openProtocol", projectId: 7, protocolId: "61" });
+    off();
+  });
+
   it("opens the next protocol's form in the project page, or the project with it", async () => {
     await proposal({ kind: "action", action: "next", projectId: 7, protocolId: "22", label: "extract",
                      nextClassName: "Prot2D", nextLabel: "2D classification", reason: "" });

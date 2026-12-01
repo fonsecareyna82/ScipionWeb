@@ -81,7 +81,12 @@ export type HelpTemplateOptions = {
 };
 
 // What the assistant proposes: nothing happens until the user applies it
-export type HelpChange = { name: string; label: string; from: unknown; to: unknown };
+export type HelpChange = { name: string; label: string; from: unknown; to: unknown;
+  /** An option's text (its value is its position in the list) */
+  fromText?: string; toText?: string };
+/** A new protocol's input linked to an output */
+export type HelpInputLink = { param: string; label: string; protocolId: string; output: string; type: string;
+  multiple?: boolean };
 export type HelpChild = { protocolId: string; label: string; status: string; active: boolean };
 export type HelpRelaunchMode = "restart" | "continue";
 export type HelpActionCard =
@@ -91,7 +96,9 @@ export type HelpActionCard =
   | { kind: "action"; action: "stop"; projectId: number; protocolId: string; label: string; className: string;
       status: string; reason: string }
   | { kind: "action"; action: "next"; projectId: number; protocolId: string; label: string; nextClassName: string;
-      nextLabel: string; reason: string }
+      nextLabel: string; reason: string;
+      /** Added and saved with its input linked and these values (not launched); without, only its form opens */
+      prepare?: boolean; links?: HelpInputLink[]; changes?: HelpChange[] }
   | { kind: "action"; action: "duplicate"; projectId: number; protocolId: string; label: string; className: string;
       status: string; changes: HelpChange[]; launch?: boolean; reason: string }
   | { kind: "action"; action: "delete"; projectId: number; protocolId: string; label: string; className: string;
@@ -309,7 +316,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "markresult"
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "prepare" | "markresult"
     | "unmarkresult";
   projectId: number;
   protocolId: string;
