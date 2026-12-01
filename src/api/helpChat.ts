@@ -41,6 +41,7 @@ export type HelpCard =
   | HelpReportCard
   | HelpComparisonCard
   | HelpFocusCard
+  | HelpOpenProjectCard
   | HelpTutorialCard
   | HelpChoicesCard
   | HelpActionCard;
@@ -54,6 +55,8 @@ export type HelpTutorialCard = { kind: "tutorial"; projectId: number; road: "spa
 
 // A protocol the assistant found: the project's graph centres on it
 export type HelpFocusCard = { kind: "focus"; projectId: number; protocolId: string; label: string };
+// A project the assistant opened for the user: the page goes to it
+export type HelpOpenProjectCard = { kind: "openProject"; projectId: number; name: string };
 
 // Protocols side by side: the parameters that differ, the outputs' sizes, how long each ran
 export type HelpComparisonCard = {

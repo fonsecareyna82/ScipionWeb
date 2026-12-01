@@ -5,6 +5,10 @@ const helpMocks = vi.hoisted(() => ({ askHelp: vi.fn(), getHelpChatStatus: vi.fn
   saveReport: vi.fn(), listConversations: vi.fn(), getConversation: vi.fn(), deleteConversation: vi.fn(),
   ASSISTANT_SETTINGS_CHANGED: "scipionweb:assistant-settings-changed" }));
 vi.mock("@/api/helpChat", () => helpMocks);
+// The project opened from the chat goes there without reloading the page
+const navigateMock = vi.hoisted(() => vi.fn());
+vi.mock("react-router-dom", async (original) => ({
+  ...(await original<typeof import("react-router-dom")>()), useNavigate: () => navigateMock }));
 // Our file dialog: saving picks the folder /data/out with the name it proposes
 vi.mock("@/components/files/SaveToServerDialog", () => ({
   default: ({ title, defaultFilename, save, onClose }: any) => (
@@ -896,6 +900,21 @@ describe("HelpChat", () => {
     await screen.findByText("Subset made: it keeps 200 of 451.");
     expect(helpMocks.applyHelpAction).toHaveBeenCalledWith(expect.objectContaining({
       action: "subset", conditions: [], fields: { limit: 200 } }));
+  });
+
+  it("opens the project the assistant was asked to change to, once, and again with its button", async () => {
+    navigateMock.mockClear();
+    helpMocks.getHelpChatStatus.mockResolvedValue({ assistant: true, left: 5 });
+    helpMocks.askHelp.mockResolvedValue({ assistant: true, text: "Opening project 7.", steps: [],
+                                          cards: [{ kind: "openProject", projectId: 7, name: "Workflow_2D_Xmipp" }] });
+    await openChat();
+    await screen.findByText("Answers with AI");
+    send("cambia al proyecto 7");
+    await screen.findByText("Opening project 7.");
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/project/load/7"));
+    expect(navigateMock).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "Open project Workflow_2D_Xmipp" }));
+    expect(navigateMock).toHaveBeenCalledTimes(2);
   });
 
   it("shares the project with the one picked when a name matches several", async () => {

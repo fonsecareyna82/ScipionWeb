@@ -9,10 +9,11 @@ import {
   applyHelpAction, askHelp, deleteConversation, getConversation, saveReport, getHelpChatStatus, listConversations, ASSISTANT_SETTINGS_CHANGED, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard, type HelpShareCard, type HelpShareLevel, type HelpShareMatch,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpOpenProjectCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard, type HelpShareCard, type HelpShareLevel, type HelpShareMatch,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
+import { useNavigate } from "react-router-dom";
 import { requestFromHelpChat } from "@/utils/help_chat_actions";
 import { renderChatMarkdown } from "@/utils/chat_markdown";
 import { useHelpFocus } from "@/utils/help_chat_focus";
@@ -1857,6 +1858,29 @@ const STAGE_STATE: Record<HelpTutorialState, { label: string; icon: typeof Circl
 
 /** A protocol the assistant found: the graph centres on it when the answer comes (if that project is open), and
  * the button does it again, or opens the project there. */
+/** A project the assistant opened: the page goes to it once (without reloading, the chat stays), and again with
+ * the button. */
+function OpenProjectCard({ card }: { card: HelpOpenProjectCard }) {
+  const latest = useContext(LatestAnswer);
+  const readOnly = useContext(CardsReadOnly);
+  const navigate = useNavigate();
+  const focus = useHelpFocus();
+  const openedRef = useRef(false);
+  const path = `/project/load/${encodeURIComponent(String(card.projectId))}`;
+  useEffect(() => {
+    if (openedRef.current || !latest || readOnly) return;
+    openedRef.current = true;
+    if (Number(focus?.projectId) !== Number(card.projectId)) navigate(path);
+  }, [latest, readOnly, focus?.projectId, card.projectId, navigate, path]);
+  return (
+    <button type="button" onClick={() => navigate(path)}
+            className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-blue-300 px-3 py-1.5 text-[14px] font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/40">
+      <ExternalLink className="h-4 w-4" aria-hidden="true" />
+      Open project {card.name || card.projectId}
+    </button>
+  );
+}
+
 function FocusCard({ card }: { card: HelpFocusCard }) {
   const latest = useContext(LatestAnswer);
   const readOnly = useContext(CardsReadOnly);
@@ -1997,6 +2021,8 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
         {answer.cards.map((card, index) => card.kind === "comparison"
           ? <ComparisonCard key={`c${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind === "focus" ? <FocusCard key={`f${index}`} card={card} /> : null)}
+        {answer.cards.map((card, index) => card.kind === "openProject"
+          ? <OpenProjectCard key={`p${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind !== "action" ? null
           : card.action === "template" ? <TemplateCard key={index} card={card} />
             : card.action === "continue" ? <ContinueCard key={index} card={card} />
