@@ -141,8 +141,9 @@ import ParameterHistoryDialog from "@/components/protocol/ParameterHistoryDialog
 // Grid view zoom: the default shows several cards per row; the zoom buttons
 // make the cards larger or smaller within these limits.
 const DEFAULT_GRID_ZOOM = 0.347;
-// Running protocols' status is asked for at most this often (seconds)
-const LIVE_PROTOCOLS_MIN_SECONDS = 3;
+// Running protocols' status is asked for every second: the elapsed time counted here never runs past a protocol's
+// end for long (asked every few seconds, the clock went back when the end arrived). The API reads only them.
+const LIVE_PROTOCOLS_SECONDS = 1;
 // Small enough for many cards per row, before cards get too small to read.
 const MIN_GRID_ZOOM = 0.28;
 const MAX_GRID_ZOOM = 0.7;
@@ -4886,12 +4887,10 @@ export default function ProjectPage() {
     let timerId:
       number | null = null;
 
-    // The project's refresh interval, never more often than every LIVE_PROTOCOLS_MIN_SECONDS: polling every second
-    // kept the API busy while protocols ran (opening a form waited). Their elapsed time is counted here anyway.
     const delay =
-      Math.max(
+      Math.min(
         refreshSeconds,
-        LIVE_PROTOCOLS_MIN_SECONDS,
+        LIVE_PROTOCOLS_SECONDS,
       )
       * 1000;
 
