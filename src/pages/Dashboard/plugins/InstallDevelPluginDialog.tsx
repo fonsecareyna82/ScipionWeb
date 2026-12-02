@@ -10,6 +10,7 @@ import {
 } from "@/api/plugins";
 import RemoteFileDialog, { type RemoteEntry } from "@/components/files/RemoteFileDialog";
 import { useProcessingPlugins } from "@/hooks/useProcessingPlugins";
+import { useInstallRequirements } from "@/components/plugins/PluginLicenseDialog";
 import {
   Dialog,
   DialogContent,
@@ -53,6 +54,7 @@ export default function InstallDevelPluginDialog({
   const [error, setError] = useState<string | null>(null);
 
   const { registerTask } = useProcessingPlugins();
+  const installRequirements = useInstallRequirements();
 
   useEffect(() => {
     if (!open) return;
@@ -120,12 +122,18 @@ export default function InstallDevelPluginDialog({
     const currentValidation = validation?.valid ? validation : await runValidation();
     if (!currentValidation?.valid) return;
 
+    // An installer that would ask something at a terminal (a license) is asked here first
+    const answers = skipBinaries || !currentValidation.pipName
+      ? {} : await installRequirements.ask(currentValidation.pipName);
+    if (!answers) return;
+
     setInstalling(true);
 
     try {
       const started = await installDevelPlugin({
         path: currentValidation.path,
         skipBinaries,
+        ...answers,
       });
 
       const pipName = currentValidation.pipName || currentValidation.path;
@@ -149,7 +157,9 @@ export default function InstallDevelPluginDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
+      {installRequirements.dialog}
+      {/* Hidden, not closed, while its license is asked: what was written stays */}
+      <Dialog open={open && !installRequirements.isAsking} onOpenChange={(nextOpen) => !nextOpen && onClose()}>
         <DialogContent className="max-w-2xl overflow-hidden p-0">
           <div className="border-b border-black/10 bg-[#333d49] px-6 py-5 text-white shadow-sm dark:border-white/10">
             <div className="flex items-start gap-4">

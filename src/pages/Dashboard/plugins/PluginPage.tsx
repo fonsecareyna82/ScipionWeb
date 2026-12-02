@@ -17,6 +17,7 @@ import {
 import { AngleLeftIcon, FolderIcon, GroupIcon, HelpIcon, HomeIcon, ExecuteIcon } from "@/icons";
 import { useProcessingPlugins } from "@/hooks/useProcessingPlugins";
 import { usePermissions } from "@/hooks/usePermissions";
+import { useInstallRequirements } from "@/components/plugins/PluginLicenseDialog";
 
 type LocationState = { plugin?: Plugin };
 
@@ -524,6 +525,8 @@ export default function PluginPage() {
     // Installing and removing are for whoever holds plugins.manage; the others only read
     const { can } = usePermissions();
     const canManagePlugins = can("plugins.manage");
+    // Installers that would ask something at a terminal (a license) are asked here first
+    const installRequirements = useInstallRequirements();
     const navigate = useNavigate();
     const location = useLocation();
     const state = (location.state as LocationState | null) ?? null;
@@ -983,11 +986,14 @@ export default function PluginPage() {
         setError(null);
         setSuccess(null);
 
+        const answers = skipBinaries ? {} : await installRequirements.ask(pipName, plugin?.name);
+        if (!answers) return;
+
         setPendingPluginAction("install");
         startInstall(pipName);
 
         try {
-            const started = await installPlugin(pipName, { skipBinaries });
+            const started = await installPlugin(pipName, { skipBinaries, ...answers });
             startLogViewer(started.taskId, "install");
 
             registerTask({
@@ -1214,6 +1220,8 @@ export default function PluginPage() {
         operation: "install" | "uninstall",
     ) => {
         if (!pipName) return;
+        const answers = operation === "install" ? await installRequirements.ask(pipName, plugin?.name) : {};
+        if (!answers) return;
         setPendingBinaryActions(
             (current) => ({
                 ...current,
@@ -1235,6 +1243,7 @@ export default function PluginPage() {
                     ? await installPluginBinary(
                         pipName,
                         binary.target,
+                        answers,
                     )
                     : await uninstallPluginBinary(
                         pipName,
@@ -1446,6 +1455,7 @@ export default function PluginPage() {
             exit={{ y: "100vh", opacity: 0 }}
             transition={{ duration: 0.5, ease: "easeOut" }}
         >
+            {installRequirements.dialog}
             <div className="flex items-center gap-3">
                 <SecondaryButton onClick={() => navigate(-1)} className="h-11 w-11 px-0" title="Go back">
                     <AngleLeftIcon className="h-5 w-5" />

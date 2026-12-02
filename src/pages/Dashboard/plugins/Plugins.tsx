@@ -10,6 +10,7 @@ import { installPlugin, type Plugin } from "@/api/plugins";
 import { usePlugins } from "@/hooks/usePlugins";
 import { useProcessingPlugins } from "@/hooks/useProcessingPlugins";
 import InstallDevelPluginDialog from "./InstallDevelPluginDialog";
+import { useInstallRequirements, type InstallAnswers } from "@/components/plugins/PluginLicenseDialog";
 import PluginListTable from "./PluginListTable";
 import PluginQuickDetailsPanel from "./PluginQuickDetailsPanel";
 import PluginSelectionBar from "./PluginSelectionBar";
@@ -119,6 +120,8 @@ export default function Plugins() {
     registerTask,
     refreshTasks,
   } = useProcessingPlugins();
+  // Installers that would ask something at a terminal (a license) are asked here first
+  const installRequirements = useInstallRequirements();
 
 
   const activeTasksCount = useMemo(
@@ -320,9 +323,15 @@ export default function Plugins() {
     setBatchBusy(true);
 
     try {
+      // A plugin whose installer asks something (a license) is asked first, one by one; a cancelled one is left out
+      const answered: { plugin: Plugin; answers: InstallAnswers }[] = [];
+      for (const plugin of queue) {
+        const answers = batchSkipBinaries ? {} : await installRequirements.ask(plugin.pipName, plugin.name);
+        if (answers) answered.push({ plugin, answers });
+      }
       const results = await Promise.allSettled(
-        queue.map(async (plugin) => {
-          const started = await installPlugin(plugin.pipName, { skipBinaries: batchSkipBinaries });
+        answered.map(async ({ plugin, answers }) => {
+          const started = await installPlugin(plugin.pipName, { skipBinaries: batchSkipBinaries, ...answers });
 
           registerTask({
             taskId: started.taskId,
@@ -350,6 +359,7 @@ export default function Plugins() {
   return (
     <>
       <PageMeta title="Scipion | Plugins" description="Plugins page" />
+      {installRequirements.dialog}
 
       <InstallDevelPluginDialog
         open={installDevelOpen}

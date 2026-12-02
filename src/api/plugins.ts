@@ -108,7 +108,22 @@ export type FetchPluginTasksOptions = {
 
 export type InstallPluginOptions = {
   skipBinaries?: boolean;
+  // The plugin's license was accepted (installers that would ask for it at a terminal)
+  acceptLicense?: boolean;
 };
+
+// What installing a plugin needs asked first: a license to accept, programs the server lacks
+export type PluginInstallRequirements = {
+  needsLicense: boolean;
+  license: { title: string; url: string } | null;
+  missingPrograms: string[];
+};
+
+export async function fetchPluginInstallRequirements(pipName: string): Promise<PluginInstallRequirements> {
+  const response = await fetchWithAuth(`${BASE_URL}/plugins/${encodeURIComponent(pipName)}/install-requirements`);
+  if (!response.ok) throw new Error(await readErrorMessage(response, "Error reading what the installation needs"));
+  return response.json();
+}
 
 export type InstallPluginsBatchOptions = {
   plugins: string[];
@@ -142,6 +157,7 @@ export type DevelPluginValidation = {
 export type InstallDevelPluginOptions = {
   path: string;
   skipBinaries?: boolean;
+  acceptLicense?: boolean;
 };
 
 export type DevelPluginBrowserPaths = {
@@ -223,6 +239,9 @@ export async function installPlugin(
   if (options.skipBinaries) {
     params.set("skipBinaries", "true");
   }
+  if (options.acceptLicense) {
+    params.set("acceptLicense", "true");
+  }
 
   const query = params.toString();
   const url = query
@@ -263,9 +282,11 @@ export async function uninstallPlugin(pipName: string): Promise<TaskStartRespons
 export async function installPluginBinary(
   pipName: string,
   binaryTarget: string,
+  options: { acceptLicense?: boolean } = {},
 ): Promise<TaskStartResponse> {
   const response = await fetchWithAuth(
-    `${BASE_URL}/plugins/${encodeURIComponent(pipName)}/binaries/${encodeURIComponent(binaryTarget)}/install`,
+    `${BASE_URL}/plugins/${encodeURIComponent(pipName)}/binaries/${encodeURIComponent(binaryTarget)}/install`
+      + (options.acceptLicense ? "?acceptLicense=true" : ""),
     {
       method: "POST",
     },
@@ -357,6 +378,7 @@ export async function installDevelPlugin(options: InstallDevelPluginOptions): Pr
     body: JSON.stringify({
       path: options.path,
       skipBinaries: Boolean(options.skipBinaries),
+      ...(options.acceptLicense ? { acceptLicense: true } : {}),
     }),
   });
 
