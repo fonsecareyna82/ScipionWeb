@@ -9,11 +9,12 @@ import {
   applyHelpAction, askHelp, deleteConversation, getConversation, saveReport, getHelpChatStatus, listConversations, ASSISTANT_SETTINGS_CHANGED, type HelpActionCard, type HelpAnswer, type HelpCard, type HelpChatStatus,
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
-  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpOpenProjectCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard, type HelpShareCard, type HelpShareLevel, type HelpShareMatch,
+  type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpOpenProjectCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard, type HelpShareCard, type HelpShareLevel, type HelpShareMatch, type HelpPluginInstallCard, type HelpPluginUninstallCard,
   type HelpCustomCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
 import { useNavigate } from "react-router-dom";
+import { useOptionalProcessingPlugins } from "@/hooks/useProcessingPlugins";
 import { requestFromHelpChat } from "@/utils/help_chat_actions";
 import { renderChatMarkdown } from "@/utils/chat_markdown";
 import { useHelpFocus } from "@/utils/help_chat_focus";
@@ -323,7 +324,7 @@ const MODE_TEXT: Record<HelpRelaunchMode, { title: string; note: string }> = {
 /** A proposal of the assistant: what would happen, and nothing until the user applies it. */
 type SimpleActionCard = Exclude<HelpActionCard, { action: "template" | "continue" | "subset" | "copyworkflow" | "reset"
   | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject" | "watch"
-  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "share" | "markresult"
+  | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "share" | "installplugin" | "uninstallplugin" | "markresult"
   | "unmarkresult" }>;
 
 const CARD_BOX = "mt-2 rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-[14.5px] text-gray-900 dark:border-amber-800 dark:bg-amber-950/20 dark:text-gray-100";
@@ -1125,6 +1126,114 @@ function ShareCard({ card }: { card: HelpShareCard }) {
                  (option) => option.value === level)?.text.toLowerCase()}); they get a notice.`}
                applyText="Share" onApply={apply} onCancel={() => setState("cancelled")}
                disabled={chosen.length === 0} />
+    </div>
+  );
+}
+
+/** Installing plugins of the catalog: the plugins found for each name said, to tick the ones to install. */
+function PluginInstallCard({ card }: { card: HelpPluginInstallCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const readOnly = useContext(CardsReadOnly);
+  const navigate = useNavigate();
+  // A name with only one plugin to install is ticked; with several, the user ticks
+  const [picked, setPicked] = useState<string[]>(() => [...new Set(card.found.flatMap((item) => {
+    const missing = item.matches.filter((match) => !match.installed);
+    return missing.length === 1 ? [missing[0].pipName] : [];
+  }))]);
+  const label = "text-gray-600 dark:text-gray-400";
+  const toggle = (pipName: string) => setPicked((current) => current.includes(pipName)
+    ? current.filter((name) => name !== pipName) : [...current, pipName]);
+  const processing = useOptionalProcessingPlugins();
+  const apply = () => void run(async () => {
+    const result = await applyHelpAction({ action: "installplugin", projectId: 0, protocolId: "",
+                                           fields: { pipNames: picked } });
+    // The Plugins page's tasks follow them, as when installed from there
+    for (const task of result.installing ?? []) {
+      if (task.taskId) processing?.registerTask({ taskId: task.taskId, pipName: task.pipName, operation: "install" });
+    }
+  });
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">Install plugins</div>
+      {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
+      <div className="mt-2 space-y-2">
+        {card.found.map((item) => (
+          <div key={item.asked}>
+            <div className={label}>“{item.asked}”</div>
+            {item.matches.length === 0 ? (
+              <div className="text-red-700 dark:text-red-300">No plugin found.</div>
+            ) : item.matches.map((match) => (
+              <label key={match.pipName} className="mt-1 flex items-start gap-2">
+                <input type="checkbox" className="mt-1" aria-label={`Install ${match.name}`}
+                       checked={match.installed || picked.includes(match.pipName)}
+                       disabled={match.installed || state !== "open" || readOnly}
+                       onChange={() => toggle(match.pipName)} />
+                <span>
+                  <strong>{match.name}</strong>
+                  {match.version && <span className={label}> · {match.version}</span>}
+                  {match.installed && <span className="text-green-700 dark:text-green-300"> · already installed</span>}
+                  {match.summary && <span className={`block ${label}`}>{match.summary}</span>}
+                </span>
+              </label>
+            ))}
+          </div>
+        ))}
+      </div>
+      <CardEnd state={state} error={error}
+               done={`Installing ${picked.length === 1 ? "1 plugin" : `${picked.length} plugins`}: the Plugins page shows how it goes.`}
+               applyText="Install" onApply={apply} onCancel={() => setState("cancelled")}
+               disabled={picked.length === 0} />
+      {state === "done" && !readOnly && (
+        <button type="button" onClick={() => navigate("/plugins")}
+                className="mt-2 rounded-lg border border-gray-300 px-2.5 py-1 text-[13.5px] dark:border-gray-700">
+          Open the Plugins page
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Uninstalling a plugin: what uses it, confirmed by writing its name; not while its protocols run or other
+ * plugins need it. */
+function PluginUninstallCard({ card }: { card: HelpPluginUninstallCard }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const readOnly = useContext(CardsReadOnly);
+  const [typed, setTyped] = useState("");
+  const label = "text-gray-600 dark:text-gray-400";
+  const blocked = card.running > 0
+    ? `${card.running === 1 ? "1 of its protocols is" : `${card.running} of its protocols are`} running or waiting to run: wait until they end.`
+    : card.dependents.length > 0 ? `These installed plugins need it: ${card.dependents.join(", ")}. Uninstall them first.` : "";
+  const confirmed = typed.trim().toLowerCase() === card.name.toLowerCase()
+    || typed.trim().toLowerCase() === card.pipName.toLowerCase();
+  const processing = useOptionalProcessingPlugins();
+  const apply = () => void run(async () => {
+    const result = await applyHelpAction({ action: "uninstallplugin", projectId: 0, protocolId: "",
+                                           fields: { pipName: card.pipName, confirm: typed.trim() } });
+    if (result.taskId) processing?.registerTask({ taskId: result.taskId, pipName: card.pipName, operation: "uninstall" });
+  });
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">Uninstall {card.name}{card.version ? ` ${card.version}` : ""}</div>
+      {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
+      <div className="mt-2">
+        {card.protocols > 0
+          ? <>{card.protocols === 1 ? "1 protocol" : `${card.protocols} protocols`} in {card.projects === 1 ? "1 project" : `${card.projects} projects`} use it: they stay, but cannot be relaunched or opened fully without it.</>
+          : "No protocol in the projects uses it."}
+      </div>
+      {blocked ? (
+        <div className="mt-2 text-red-700 dark:text-red-300">{blocked}</div>
+      ) : state === "open" && !readOnly && (
+        <label className="mt-2 block">
+          <span className={label}>Write <strong>{card.name}</strong> to confirm</span>
+          <input value={typed} onChange={(event) => setTyped(event.target.value)} aria-label="Plugin name to confirm"
+                 className="mt-0.5 block w-full rounded-lg border border-gray-300 bg-white px-2 py-1.5 text-[14.5px] dark:border-gray-700 dark:bg-gray-950" />
+        </label>
+      )}
+      <CardEnd state={state} error={error} done="Uninstalling: the Plugins page shows how it goes."
+               applyText="Uninstall" onApply={apply} onCancel={() => setState("cancelled")}
+               disabled={!!blocked || !confirmed} />
     </div>
   );
 }
@@ -2040,6 +2149,10 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
             : card.action === "addimport" ? <AddImportCard key={index} card={card as HelpAddImportCard} />
             : card.action === "union" ? <UnionCard key={index} card={card as HelpUnionCard} />
             : card.action === "share" ? <ShareCard key={index} card={card as HelpShareCard} />
+            : card.action === "installplugin"
+              ? <PluginInstallCard key={index} card={card as HelpPluginInstallCard} />
+            : card.action === "uninstallplugin"
+              ? <PluginUninstallCard key={index} card={card as HelpPluginUninstallCard} />
             : card.action === "markresult" || card.action === "unmarkresult"
               ? <ResultCard key={index} card={card as HelpResultCard} />
             : card.action === "alert" || card.action === "unalert"

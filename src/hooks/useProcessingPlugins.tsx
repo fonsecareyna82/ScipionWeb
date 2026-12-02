@@ -1047,6 +1047,11 @@ export function ProcessingProvider({
   );
 }
 
+/** The plugin tasks, or null outside <ProcessingProvider> (e.g. a chat card rendered on its own). */
+export function useOptionalProcessingPlugins() {
+  return useContext(ProcessingCtx);
+}
+
 export function useProcessingPlugins() {
   const context =
     useContext(

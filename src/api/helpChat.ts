@@ -121,6 +121,8 @@ export type HelpActionCard =
   | HelpAddImportCard
   | HelpUnionCard
   | HelpShareCard
+  | HelpPluginInstallCard
+  | HelpPluginUninstallCard
   | HelpResultCard
   | HelpCustomCard
   | { kind: "action"; action: "continue"; projectId: number; chainId: number; protocolId: string; label: string;
@@ -190,6 +192,19 @@ export type HelpShareMatch = { kind: "user" | "group"; id: number; name: string;
 export type HelpShareCard = {
   kind: "action"; action: "share"; projectId: number; protocolId: string; label: string; project: string;
   level: HelpShareLevel; found: { asked: string; matches: HelpShareMatch[] }[]; reason: string;
+};
+
+// Installing plugins of the catalog: the plugins found for each name said; the user picks which to install
+export type HelpPluginMatch = { pipName: string; name: string; summary: string; version: string; installed: boolean };
+export type HelpPluginInstallCard = {
+  kind: "action"; action: "installplugin"; projectId: number; protocolId: string;
+  found: { asked: string; matches: HelpPluginMatch[] }[]; reason: string;
+};
+
+// Uninstalling a plugin: what uses it; refused while its protocols run or other plugins need it
+export type HelpPluginUninstallCard = {
+  kind: "action"; action: "uninstallplugin"; projectId: number; protocolId: string; pipName: string; name: string;
+  version: string; protocols: number; projects: number; running: number; dependents: string[]; reason: string;
 };
 
 export type HelpUnionCard = {
@@ -328,7 +343,7 @@ export type AssistantSettings = {
 export type HelpActionApply = {
   action: "relaunch" | "stop" | "duplicate" | "delete" | "template" | "continue" | "subset" | "copyworkflow"
     | "reset" | "deletefrom" | "tag" | "untag" | "rename" | "schedule" | "stopmany" | "relaunchmany" | "newproject"
-    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "prepare" | "share" | "markresult"
+    | "watch" | "unwatch" | "custom" | "alert" | "unalert" | "cleantmp" | "addimport" | "union" | "prepare" | "share" | "installplugin" | "uninstallplugin" | "markresult"
     | "unmarkresult";
   projectId: number;
   protocolId: string;
@@ -365,7 +380,8 @@ export type HelpActionApply = {
 
 // Runs what the user confirmed; checked again on the server with the user's permissions
 export const applyHelpAction = (payload: HelpActionApply) =>
-  request<{ ok: boolean; newProtocolId?: string; users?: number; groups?: number; level?: string; chainId?: number; created?: string[]; launched?: string[];
+  request<{ ok: boolean; newProtocolId?: string; installing?: { pipName: string; taskId: string | null }[];
+            pipName?: string; taskId?: string | null; users?: number; groups?: number; level?: string; chainId?: number; created?: string[]; launched?: string[];
             errors?: string[]; kept?: number; total?: number; made?: string[]; classItems?: number | null; started?: boolean; protocols?: number;
             tag?: string; newTag?: boolean; tagged?: string[]; untagged?: string[]; done?: string[];
             failed?: { protocolId: string; error: string }[]; projectId?: number; until?: string }>("/help-chat/actions/apply", "The action could not be applied",

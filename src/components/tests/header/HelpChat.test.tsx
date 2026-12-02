@@ -9,6 +9,9 @@ vi.mock("@/api/helpChat", () => helpMocks);
 const navigateMock = vi.hoisted(() => vi.fn());
 vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()), useNavigate: () => navigateMock }));
+// The Plugins page's tasks: what the chat installs or uninstalls is followed there
+const registerTaskMock = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/useProcessingPlugins", () => ({ useOptionalProcessingPlugins: () => ({ registerTask: registerTaskMock }) }));
 // Our file dialog: saving picks the folder /data/out with the name it proposes
 vi.mock("@/components/files/SaveToServerDialog", () => ({
   default: ({ title, defaultFilename, save, onClose }: any) => (
@@ -932,6 +935,50 @@ describe("HelpChat", () => {
     await screen.findByText(/Shared with 2 \(only look at it\)/);
     expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
       action: "share", projectId: 7, protocolId: "", fields: { level: "view", userIds: [3], groupIds: [10] } });
+  });
+
+  it("installs the plugins ticked, the one already installed left out", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, installing: [{ pipName: "scipion-em-topaz", taskId: "t1" }] });
+    await proposal({ kind: "action", action: "installplugin", projectId: 0, protocolId: "", reason: "",
+                     found: [{ asked: "relion", matches: [
+                               { pipName: "scipion-em-relion", name: "relion", summary: "", version: "5.1.0", installed: true }] },
+                             { asked: "picking", matches: [
+                               { pipName: "scipion-em-sphire", name: "sphire", summary: "crYOLO", version: "3.2.0", installed: false },
+                               { pipName: "scipion-em-topaz", name: "topaz", summary: "Topaz", version: "3.2.0", installed: false }] }] });
+    expect(screen.getByLabelText("Install relion")).toBeDisabled();
+    // Several to choose from: none ticked, nothing to install yet
+    expect(screen.getByRole("button", { name: "Install" })).toBeDisabled();
+    fireEvent.click(screen.getByLabelText("Install topaz"));
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    await screen.findByText("Installing 1 plugin: the Plugins page shows how it goes.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "installplugin", projectId: 0, protocolId: "", fields: { pipNames: ["scipion-em-topaz"] } });
+    expect(registerTaskMock).toHaveBeenCalledWith({ taskId: "t1", pipName: "scipion-em-topaz", operation: "install" });
+    fireEvent.click(screen.getByRole("button", { name: "Open the Plugins page" }));
+    expect(navigateMock).toHaveBeenCalledWith("/plugins");
+  });
+
+  it("uninstalls a plugin only once its name is written", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, pipName: "scipion-em-gctf", taskId: "t2" });
+    await proposal({ kind: "action", action: "uninstallplugin", projectId: 0, protocolId: "", pipName: "scipion-em-gctf",
+                     name: "gctf", version: "3.2.0", protocols: 4, projects: 2, running: 0, dependents: [], reason: "" });
+    expect(screen.getByText(/4 protocols in 2 projects use it/)).toBeInTheDocument();
+    const button = screen.getByRole("button", { name: "Uninstall" });
+    expect(button).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Plugin name to confirm"), { target: { value: "gctf" } });
+    fireEvent.click(button);
+    await screen.findByText("Uninstalling: the Plugins page shows how it goes.");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({
+      action: "uninstallplugin", projectId: 0, protocolId: "", fields: { pipName: "scipion-em-gctf", confirm: "gctf" } });
+    expect(registerTaskMock).toHaveBeenCalledWith({ taskId: "t2", pipName: "scipion-em-gctf", operation: "uninstall" });
+  });
+
+  it("does not uninstall a plugin others need", async () => {
+    await proposal({ kind: "action", action: "uninstallplugin", projectId: 0, protocolId: "", pipName: "scipion-em-relion",
+                     name: "relion", version: "5.1.0", protocols: 0, projects: 0, running: 0,
+                     dependents: ["scipion-em-reliontomo"], reason: "" });
+    expect(screen.getByText(/These installed plugins need it: scipion-em-reliontomo/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeDisabled();
   });
 
   it("makes the classes and their particles from one card", async () => {
