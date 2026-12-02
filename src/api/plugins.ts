@@ -117,6 +117,8 @@ export type PluginInstallRequirements = {
   needsLicense: boolean;
   license: { title: string; url: string } | null;
   missingPrograms: string[];
+  // The program it downloads is installed already on the server: nothing is asked
+  alreadyInstalled?: boolean;
 };
 
 export async function fetchPluginInstallRequirements(pipName: string): Promise<PluginInstallRequirements> {
