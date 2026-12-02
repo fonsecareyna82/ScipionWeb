@@ -7,7 +7,8 @@ import { useProjectService } from "@/ProjectServiceContext";
 import type { OpenPickingSession } from "@/services/ProjectService";
 import { xmippPickingSource } from "./xmippPickingSource";
 
-const POLL_MS = 2000;
+// Every few seconds while protocols run (a picker asked for opens within this time); not while the page is hidden
+const POLL_MS = 5000;
 
 type Props = {
   projectId: string | number | null | undefined;
@@ -27,6 +28,10 @@ export default function WebPickingSessions({ projectId, active }: Props) {
     let cancelled = false;
     let timer: number | undefined;
     const check = async () => {
+      if (document.visibilityState === "hidden") {
+        if (!cancelled) timer = window.setTimeout(check, POLL_MS);
+        return;
+      }
       try {
         const sessions = await service.fetchOpenPickingSessions!(String(projectId));
         if (cancelled) return;

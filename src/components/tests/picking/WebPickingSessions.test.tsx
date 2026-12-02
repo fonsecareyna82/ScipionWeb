@@ -43,9 +43,30 @@ describe("pickers of launched picking protocols", () => {
       fetchOpenPickingSessions.mockResolvedValue([session]);
       render(<WebPickingSessions projectId={7} active />);
       fireEvent.click(await screen.findByRole("button", { name: "Close picker" }));
-      await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(5500); });
       expect(screen.queryByTestId("picker")).not.toBeInTheDocument();
     } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("asks every few seconds, and not while the page is hidden", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    try {
+      fetchOpenPickingSessions.mockResolvedValue([]);
+      render(<WebPickingSessions projectId={7} active />);
+      await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+      const first = fetchOpenPickingSessions.mock.calls.length;
+      await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+      expect(fetchOpenPickingSessions.mock.calls.length).toBe(first);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
+      expect(fetchOpenPickingSessions.mock.calls.length).toBe(first + 1);
+      visibility.mockReturnValue("hidden");
+      await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+      expect(fetchOpenPickingSessions.mock.calls.length).toBe(first + 1);
+    } finally {
+      visibility.mockRestore();
       vi.useRealTimers();
     }
   });
