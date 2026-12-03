@@ -106,6 +106,9 @@ type CachedPreview = ObjectUrlResult & {
 // (fetchTiltSeriesStack); the PNG previews below remain for an API without it.
 const STACK_MAX_DIM = 1024;
 const STACK_CHUNK = 6;
+// The first request brings only the tilt on screen: over a slow network (a VPN from home) a chunk of 6 took
+// seconds to arrive, and the first image waited for the other 5.
+const STACK_FIRST_CHUNK = 1;
 
 const PREVIEW_CACHE_LIMIT = 200;
 const PREVIEW_BATCH_SIZE = 24;
@@ -1576,7 +1579,8 @@ export default function TiltSeriesViewer({
     void (async () => {
       while (!controller.signal.aborted) {
         const order = loadingOrder(frameIndexes.length, selectedRowIndexRef.current ?? 0);
-        const chunk = order.map((row) => frameIndexes[row]).filter((index) => !requested.has(index)).slice(0, STACK_CHUNK);
+        const chunk = order.map((row) => frameIndexes[row]).filter((index) => !requested.has(index))
+          .slice(0, requested.size ? STACK_CHUNK : STACK_FIRST_CHUNK);
         if (!chunk.length) return;
         chunk.forEach((index) => requested.add(index));
         try {
