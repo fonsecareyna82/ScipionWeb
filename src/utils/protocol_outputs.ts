@@ -73,11 +73,25 @@ const OUTPUT_CLASSES_WITHOUT_VIEWER = new Set([
   "CryoloModel",
 ]);
 
+// Trained models (CryoloModel, TopazModel, CryocareModel…): their class name starts or ends with "Model" and
+// nothing shows them. These ones are data with viewers.
+const MODEL_CLASSES_WITH_VIEWER = new Set(["CTFModel", "LandmarkModel"]);
+
+function isTrainedModelClass(name: string): boolean {
+  return (name.startsWith("Model") || name.endsWith("Model")) && !MODEL_CLASSES_WITH_VIEWER.has(name);
+}
+
 export function isOutputWithoutViewerClass(
   className: unknown,
 ): boolean {
   const name = String(className ?? "").trim();
-  return isScalarOutputClass(name) || OUTPUT_CLASSES_WITHOUT_VIEWER.has(name);
+  return isScalarOutputClass(name) || OUTPUT_CLASSES_WITHOUT_VIEWER.has(name) || isTrainedModelClass(name);
+}
+
+export function isOutputWithoutViewer(
+  output: unknown,
+): boolean {
+  return isOutputWithoutViewerClass(getOutputClassName(output));
 }
 
 export function isScalarOutput(

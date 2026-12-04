@@ -5,6 +5,7 @@ import {
 } from "vitest";
 
 import {
+  isOutputWithoutViewerClass,
   mergeProtocolOutputsPreservingOrder,
   mergeProtocolRuntimeSummary,
 } from "@/utils/protocol_outputs";
@@ -242,6 +243,17 @@ describe(
         ).toBe(
           "running",
         );
+      },
+    );
+    it(
+      "offers no viewer for trained models, but does for CTFs and landmark models",
+      () => {
+        for (const name of ["CryoloModel", "TopazModel", "CryocareModel", "ModelDeepFinder"]) {
+          expect(isOutputWithoutViewerClass(name)).toBe(true);
+        }
+        for (const name of ["CTFModel", "LandmarkModel", "SetOfLandmarkModels", "SetOfParticles", "Volume"]) {
+          expect(isOutputWithoutViewerClass(name)).toBe(false);
+        }
       },
     );
   },

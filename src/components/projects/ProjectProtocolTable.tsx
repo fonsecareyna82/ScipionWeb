@@ -53,6 +53,7 @@ import type {
 } from "@/services/ProjectService";
 
 import {
+  isOutputWithoutViewer,
   isScalarOutput,
 } from "@/utils/protocol_outputs";
 
@@ -2830,8 +2831,9 @@ const ProjectProtocolTable =
                       output,
                     );
 
-                  const isScalar =
-                    isScalarOutput(
+                  // Values and trained models: nothing shows them, so no eye
+                  const withoutViewer =
+                    isOutputWithoutViewer(
                       output,
                     );
 
@@ -2845,7 +2847,7 @@ const ProjectProtocolTable =
                     Boolean(
                       outputName,
                     ) &&
-                    !isScalar;
+                    !withoutViewer;
 
                   return (
                     <div
@@ -2864,7 +2866,7 @@ const ProjectProtocolTable =
                         {label}
                       </span>
 
-                      {!isScalar && (
+                      {!withoutViewer && (
                         <button
                           type="button"
                           className="ppt-outputViewButton"
