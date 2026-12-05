@@ -184,9 +184,12 @@ export default function UpdatesPanel() {
                       </Stack>
                     } />
         <SettingRow colors={colors} title="Update now"
-                    description="Backs up the installation, checks everything it needs, then stops the services for a minute or two, installs the new build and starts them again. This page follows it."
+                    description={published?.state === "current"
+                      ? "The installed build is the newest one: there is nothing to update."
+                      : "Backs up the installation, checks everything it needs, then stops the services for a minute or two, installs the new build and starts them again. This page follows it."}
                     control={
-                      <Button sx={primarySx} disabled={!canRun || busy} onClick={() => setConfirm({ action: "update" })}
+                      <Button sx={primarySx} disabled={!canRun || busy || published?.state === "current"}
+                              onClick={() => setConfirm({ action: "update" })}
                               startIcon={<Rocket size={15} />}>
                         Update now
                       </Button>

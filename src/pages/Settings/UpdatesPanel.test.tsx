@@ -46,6 +46,18 @@ describe("UpdatesPanel", () => {
         expect(screen.getByText(/A newer build of ScipionWeb v4.0.0 is available/)).toBeInTheDocument();
     });
 
+    it("does not offer to update when the newest build is installed", async () => {
+        api.checkForUpdates.mockResolvedValue({
+            version: "v4.0.0", publishedAt: "2026-12-05T09:00:00Z", state: "current", checkedAt: "2026-12-05T10:00:00Z",
+            summary: "ScipionWeb is up to date.",
+        });
+        render(<UpdatesPanel />);
+        expect(await screen.findByRole("button", { name: "Update now" })).toBeEnabled();
+        fireEvent.click(screen.getByRole("button", { name: "Check now" }));
+        expect(await screen.findByText("Up to date")).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Update now" })).toBeDisabled();
+    });
+
     it("follows an update through the restart and offers to reload", async () => {
         const done = { ...RUNNING, state: "done", outcome: "Update completed", current: null,
                        results: [["Web", "http://server:8080/"]] };
