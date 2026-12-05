@@ -19,8 +19,8 @@ import { useTheme } from "@mui/material/styles";
 
 import { useProjectService } from "@/ProjectServiceContext";
 import {
-  BellRing, Bot, Braces, Cpu, HardDrive, Network, RefreshCw, RotateCcw, Save, ScrollText, Server, ShieldCheck,
-  Tag, UserCog, UserRound, UsersRound,
+  BellRing, Bot, Braces, Cpu, HardDrive, Network, RefreshCw, Rocket, RotateCcw, Save, ScrollText, Server,
+  ShieldCheck, Tag, UserCog, UserRound, UsersRound,
 } from "lucide-react";
 import PageMeta from "@/components/common/PageMeta";
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
@@ -59,6 +59,7 @@ import NotificationsPanel from "@/pages/Settings/NotificationsPanel";
 import AssistantPanel from "@/pages/Settings/AssistantPanel";
 import UserPreferencesPanel from "@/pages/Settings/UserPreferencesPanel";
 import InstancePanel from "@/pages/Settings/InstancePanel";
+import UpdatesPanel from "@/pages/Settings/UpdatesPanel";
 import { useSettingsStyles } from "@/pages/Settings/useSettingsStyles";
 import { usePermissions } from "@/hooks/usePermissions";
 import { setDisplayPreferences } from "@/theme/displayPreferences";
@@ -86,6 +87,7 @@ type TabKey =
   | "tags"
   | "notifications"
   | "assistant"
+  | "updates"
   | "environment";
 
 type InstanceSettings = {
@@ -436,7 +438,7 @@ export default function SettingsPage() {
       user: true, tags: true, notifications: true, instance: can("settings.manage"), host: can("settings.manage"),
       environment: can("settings.manage"), jobs: can("jobs.manage"), users: can("users.manage"),
       roles: can("roles.manage"), groups: can("groups.manage"), audit: can("audit.view"),
-      disk: can("storage.view"), assistant: can("settings.manage"),
+      disk: can("storage.view"), assistant: can("settings.manage"), updates: can("settings.manage"),
     };
     if (requestedTab && allowed[requestedTab as TabKey]) setTab(requestedTab as TabKey);
   }, [requestedTab, can]);
@@ -1250,6 +1252,7 @@ export default function SettingsPage() {
               <Tab value="tags" label="Tags" icon={<Tag size={16} />} iconPosition="start" />
               {can("settings.manage") && <Tab value="assistant" label="Assistant" icon={<Bot size={16} />} iconPosition="start" />}
               {can("settings.manage") && <Tab value="environment" label="Environment" icon={<Braces size={16} />} iconPosition="start" />}
+              {can("settings.manage") && <Tab value="updates" label="Updates" icon={<Rocket size={16} />} iconPosition="start" />}
             </Tabs>
 
             <Divider sx={dividerSx} />
@@ -1297,6 +1300,8 @@ export default function SettingsPage() {
                                 ? <TagsPanel />
                               : tab === "assistant"
                                 ? <AssistantPanel />
+                              : tab === "updates"
+                                ? <UpdatesPanel />
                                 : renderEnvironmentContent()}
 
             </Box>

@@ -77,6 +77,8 @@ const ACTION_LABELS: Record<string, string> = {
     "assistant.actionApplied": "Applied an action the AI assistant proposed",
     "settings.notificationDefaultsUpdated": "Changed the default notifications",
     "settings.scratchUpdated": "Changed a scratch folder",
+    "system.update": "Updated ScipionWeb",
+    "system.rollback": "Went back to an earlier ScipionWeb",
     "settings.signInProviderSaved": "Saved a way to sign in",
     "settings.signInProviderRemoved": "Removed a way to sign in",
     "storage.quotaUpdated": "Changed a disk quota",
