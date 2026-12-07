@@ -1572,7 +1572,7 @@ describe("VolumeViewer", () => {
 
         const beforeChange = serviceMocks.fetchVolumeSliceObjectUrl.mock.calls.length;
 
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
 
         const colormapSelect = screen.getAllByRole("combobox")[0];
         fireEvent.mouseDown(colormapSelect);
@@ -1594,6 +1594,22 @@ describe("VolumeViewer", () => {
         });
     });
 
+    it("folds the color overlay of the slices and says when it is on", async () => {
+        renderViewer();
+
+        expect(await screen.findByText("Vol A")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
+        expect(screen.queryByRole("combobox", { name: "Slice color overlay" })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "Color overlay" }));
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Slice color overlay" }));
+        fireEvent.click(await screen.findByText("density", { selector: "li" }));
+        fireEvent.click(screen.getByRole("button", { name: "Color overlay" }));
+
+        expect(screen.getByRole("button", { name: "Color overlay" })).toHaveAttribute("aria-expanded", "false");
+        expect(screen.getByText("density", { selector: "p" })).toBeInTheDocument();
+    });
+
     it("toggles sharpen without refetching the slice", async () => {
         renderViewer();
 
@@ -1607,7 +1623,7 @@ describe("VolumeViewer", () => {
 
         const callCount = serviceMocks.fetchVolumeSliceObjectUrl.mock.calls.length;
 
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
         fireEvent.click(screen.getByRole("button", { name: "on" }));
 
         await waitFor(() => {
@@ -1628,7 +1644,7 @@ describe("VolumeViewer", () => {
 
         const callCount = serviceMocks.fetchVolumeSliceObjectUrl.mock.calls.length;
 
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
 
         const sliders = screen.getAllByRole("slider");
         fireEvent.keyDown(sliders[0], { key: "ArrowRight" });
@@ -1682,7 +1698,7 @@ describe("VolumeViewer", () => {
             expect(serviceMocks.fetchVolumeSliceObjectUrl).toHaveBeenCalled();
         });
 
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
 
         fireEvent.mouseDown(
             screen.getByRole("combobox", { name: "Slice interpolation" }),

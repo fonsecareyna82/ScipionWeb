@@ -37,6 +37,7 @@ import { downloadBlob, imageFileName, type VolumeImageCapture } from "./volume-i
 import type { SurfaceGrid } from "./surface-nets";
 import GpuVolumeView, { type VolumeRayMode } from "./gpu-volume-view";
 import { useClippingSliceImages } from "./use-clipping-slice-images";
+import { HelpContent, type HelpEntry } from "./viewer-help";
 import useVolumeRegions from "./use-volume-regions";
 import {
   buildVolumeSliceOverlayObjectUrl,
@@ -204,8 +205,6 @@ const CAMERA_PRESET_LABELS: Array<{ value: VolumeCameraPreset; label: string }> 
   { value: "bottom", label: "Bottom (−Y)" },
 ];
 
-// What each option of the viewer does: a short text, then one line per choice when there are choices
-type HelpEntry = { title: string; text?: string; options?: Array<[string, string]>; note?: string };
 
 const HELP_TEXT: Record<string, HelpEntry> = {
   maxDim3d: {
@@ -3134,8 +3133,8 @@ export default function VolumeViewer({
                   }}
                   sx={{ flexShrink: 0 }}
                 >
-                  <ToggleButton value="ctrl">{viewMode === "map3d" ? "Map" : "Controls"}</ToggleButton>
-                  <ToggleButton value="appearance">{viewMode === "map3d" ? "Look" : "Appearance"}</ToggleButton>
+                  <ToggleButton value="ctrl">{viewMode === "map3d" ? "Map" : "Slices"}</ToggleButton>
+                  <ToggleButton value="appearance">Look</ToggleButton>
                   {viewMode === "map3d" && <ToggleButton value="overlays">Overlays</ToggleButton>}
                   <ToggleButton value="hist">Histogram</ToggleButton>
                 </ToggleButtonGroup>
@@ -3274,7 +3273,6 @@ export default function VolumeViewer({
                           )}
                         </>
                       )}
-
                       {rightTab === "appearance" && (
                         <>
                           <SectionTitle title="Image" />
@@ -3298,10 +3296,122 @@ export default function VolumeViewer({
                             }
                           />
 
+                          <Box sx={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                            <Typography variant="caption" color="text.secondary">
+                              Brightness & contrast
+                            </Typography>
+                            <Button
+                              size="small"
+                              onClick={() => {
+                                setBrightness2d(0);
+                                setContrast2d(1);
+                              }}
+                              sx={{ minWidth: 0, textTransform: "none" }}
+                            >
+                              Reset
+                            </Button>
+                          </Box>
+
+                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                            <Box sx={{ display: "inline-flex", gap: 0.5, alignItems: "center" }}>
+                              <Typography variant="caption" color="text.secondary">
+                                Brightness
+                              </Typography>
+                              <IconButton size="small" onClick={openHelp("brightness2d")}>
+                                <HelpCircle size={14} />
+                              </IconButton>
+                            </Box>
+                            <Slider
+                              size="small"
+                              value={brightness2d}
+                              min={-1}
+                              max={1}
+                              step={0.02}
+                              onChange={(_, v) => setBrightness2d(v as number)}
+                              valueLabelDisplay="auto"
+                              valueLabelFormat={(v) =>
+                                `${Math.round((1 + (v as number)) * 100)}%`
+                              }
+                            />
+                          </Box>
+
+                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
+                            <Box sx={{ display: "inline-flex", gap: 0.5, alignItems: "center" }}>
+                              <Typography variant="caption" color="text.secondary">
+                                Contrast
+                              </Typography>
+                              <IconButton size="small" onClick={openHelp("contrast2d")}>
+                                <HelpCircle size={14} />
+                              </IconButton>
+                            </Box>
+                            <Slider
+                              size="small"
+                              value={contrast2d}
+                              min={0.5}
+                              max={2}
+                              step={0.02}
+                              onChange={(_, v) => setContrast2d(v as number)}
+                              valueLabelDisplay="auto"
+                              valueLabelFormat={(v) =>
+                                `${Math.round((v as number) * 100)}%`
+                              }
+                            />
+                          </Box>
+
+                          {sliceLayoutMode === "single" && (
+                            <>
+                          <ParamRow
+                            label="Interpolation"
+                            helpKey="interp2d"
+                            onHelp={openHelp}
+                            control={
+                              <TextField
+                                size="small"
+                                select
+                                value={interp2d}
+                                onChange={(e) => setInterp2d(e.target.value as Interp2d)}
+                                SelectProps={{
+                                  MenuProps: { disablePortal: true },
+                                  inputProps: {
+                                    "aria-label": "Slice interpolation",
+                                  },
+                                }}
+                              >
+                                <MenuItem value="nearest">nearest</MenuItem>
+                                <MenuItem value="linear">linear</MenuItem>
+                                <MenuItem value="high">high</MenuItem>
+                              </TextField>
+                            }
+                          />
+
+                          <ParamRow
+                            label="Sharpen"
+                            helpKey="sharpen2d"
+                            onHelp={openHelp}
+                            control={
+                              <ToggleButtonGroup
+                                size="small"
+                                exclusive
+                                value={sharpen2d ? "on" : "off"}
+                                onChange={(_, v) => {
+                                  if (v === "on") setSharpen2d(true);
+                                  if (v === "off") setSharpen2d(false);
+                                }}
+                              >
+                                <ToggleButton value="off">off</ToggleButton>
+                                <ToggleButton value="on">on</ToggleButton>
+                              </ToggleButtonGroup>
+                            }
+                          />
+                            </>
+                          )}
+
                           <Divider />
 
-                          <SectionTitle title="Volume overlay" />
-
+                          <CollapsibleSection
+                            title="Color overlay"
+                            summary={sliceOverlayEnabled ? (COLOR_OVERLAY_NAMES[volumeColorMode3d] ?? "on") : ""}
+                          >
                           <ParamRow
                             label="Color"
                             helpKey="sliceColorOverlay"
@@ -3330,6 +3440,7 @@ export default function VolumeViewer({
                                 }}
                                 SelectProps={{
                                   MenuProps: { disablePortal: true },
+                                  SelectDisplayProps: { "aria-label": "Slice color overlay" } as React.HTMLAttributes<HTMLDivElement>,
                                 }}
                               >
                                 <MenuItem value="off">off</MenuItem>
@@ -3343,7 +3454,7 @@ export default function VolumeViewer({
                           {sliceOverlayEnabled ? (
                             <>
                               <ParamRow
-                                label="Overlay cmap"
+                                label="Colormap"
                                 helpKey="colormap3d"
                                 onHelp={openHelp}
                                 control={
@@ -3424,126 +3535,7 @@ export default function VolumeViewer({
                               ) : null}
                             </>
                           ) : null}
-
-                          <Divider />
-
-                          <ParamRow
-                            label="Interpolation"
-                            helpKey="interp2d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                select
-                                value={interp2d}
-                                disabled={sliceLayoutMode === "triple"}
-                                onChange={(e) => setInterp2d(e.target.value as Interp2d)}
-                                SelectProps={{
-                                  MenuProps: { disablePortal: true },
-                                  inputProps: {
-                                    "aria-label": "Slice interpolation",
-                                  },
-                                }}
-                              >
-                                <MenuItem value="nearest">nearest</MenuItem>
-                                <MenuItem value="linear">linear</MenuItem>
-                                <MenuItem value="high">high</MenuItem>
-                              </TextField>
-                            }
-                          />
-
-                          <ParamRow
-                            label="Sharpen"
-                            helpKey="sharpen2d"
-                            onHelp={openHelp}
-                            control={
-                              <ToggleButtonGroup
-                                size="small"
-                                exclusive
-                                value={sharpen2d ? "on" : "off"}
-                                disabled={sliceLayoutMode === "triple"}
-                                onChange={(_, v) => {
-                                  if (v === "on") setSharpen2d(true);
-                                  if (v === "off") setSharpen2d(false);
-                                }}
-                              >
-                                <ToggleButton value="off">off</ToggleButton>
-                                <ToggleButton value="on">on</ToggleButton>
-                              </ToggleButtonGroup>
-                            }
-                          />
-
-                          <Divider />
-
-                          <SectionTitle title="Display" />
-
-                          <Box
-                            sx={{
-                              display: "flex",
-                              justifyContent: "space-between",
-                              alignItems: "center",
-                              mt: 0.5,
-                            }}
-                          >
-                            <Typography variant="caption" color="text.secondary">
-                              Intensity
-                            </Typography>
-                            <Button
-                              size="small"
-                              onClick={() => {
-                                setBrightness2d(0);
-                                setContrast2d(1);
-                              }}
-                            >
-                              Reset
-                            </Button>
-                          </Box>
-
-                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-                            <Box sx={{ display: "inline-flex", gap: 0.5, alignItems: "center" }}>
-                              <Typography variant="caption" color="text.secondary">
-                                Brightness
-                              </Typography>
-                              <IconButton size="small" onClick={openHelp("brightness2d")}>
-                                <HelpCircle size={14} />
-                              </IconButton>
-                            </Box>
-                            <Slider
-                              size="small"
-                              value={brightness2d}
-                              min={-1}
-                              max={1}
-                              step={0.02}
-                              onChange={(_, v) => setBrightness2d(v as number)}
-                              valueLabelDisplay="auto"
-                              valueLabelFormat={(v) =>
-                                `${Math.round((1 + (v as number)) * 100)}%`
-                              }
-                            />
-                          </Box>
-
-                          <Box sx={{ display: "flex", flexDirection: "column", gap: 0.5 }}>
-                            <Box sx={{ display: "inline-flex", gap: 0.5, alignItems: "center" }}>
-                              <Typography variant="caption" color="text.secondary">
-                                Contrast
-                              </Typography>
-                              <IconButton size="small" onClick={openHelp("contrast2d")}>
-                                <HelpCircle size={14} />
-                              </IconButton>
-                            </Box>
-                            <Slider
-                              size="small"
-                              value={contrast2d}
-                              min={0.5}
-                              max={2}
-                              step={0.02}
-                              onChange={(_, v) => setContrast2d(v as number)}
-                              valueLabelDisplay="auto"
-                              valueLabelFormat={(v) =>
-                                `${Math.round((v as number) * 100)}%`
-                              }
-                            />
-                          </Box>
+                          </CollapsibleSection>
                         </>
                       )}
 
@@ -3551,20 +3543,21 @@ export default function VolumeViewer({
                         <>
                           <Divider />
 
-                          <Button
-                            size="small"
-                            variant="outlined"
-                            onClick={fitZoom}
-                            disabled={sliceLayoutMode !== "single"}
-                            sx={{ textTransform: "none" }}
-                          >
-                            Fit + reset pan
-                          </Button>
+                          {sliceLayoutMode === "single" && (
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              onClick={fitZoom}
+                              sx={{ textTransform: "none" }}
+                            >
+                              Fit + reset pan
+                            </Button>
+                          )}
 
-                          <Typography variant="caption" color="text.secondary">
+                          <Typography color="text.secondary" sx={{ fontSize: 13.5 }}>
                             {sliceLayoutMode === "single"
-                              ? "Pan: Ctrl+drag or middle mouse"
-                              : "Triple view: synchronized orthogonal slices (Z/Y/X)"}
+                              ? "The wheel zooms; Ctrl + drag or the middle button moves the slice."
+                              : "Click a view to move the crosshair; the three views follow it."}
                           </Typography>
                         </>
                       )}
@@ -6902,28 +6895,8 @@ function SurfaceColorRow({
   );
 }
 
-// The help of one option: what it does, then each choice in bold with what it means
-function HelpContent({ entry }: { entry?: HelpEntry }) {
-  if (!entry) return <Typography sx={{ fontSize: 14 }}>No help available.</Typography>;
-  return (
-    <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
-      <Typography sx={{ fontSize: 15.5, fontWeight: 600 }}>{entry.title}</Typography>
-      {entry.text && <Typography sx={{ fontSize: 14, lineHeight: 1.5 }}>{entry.text}</Typography>}
-      {entry.options && (
-        <Box component="ul" sx={{ m: 0, pl: 2.25, display: "flex", flexDirection: "column", gap: 0.5 }}>
-          {entry.options.map(([name, text]) => (
-            <Typography component="li" key={name} sx={{ fontSize: 14, lineHeight: 1.5 }}>
-              <Box component="strong" sx={{ fontWeight: 600 }}>{name}</Box>: {text}
-            </Typography>
-          ))}
-        </Box>
-      )}
-      {entry.note && (
-        <Typography color="text.secondary" sx={{ fontSize: 13.5, lineHeight: 1.5 }}>{entry.note}</Typography>
-      )}
-    </Box>
-  );
-}
+// How the color overlay of the slices is named when its section is closed
+const COLOR_OVERLAY_NAMES: Record<string, string> = { solid: "solid", density: "density", components: "regions" };
 
 // A group of options that is seldom changed: closed until its title is clicked
 function CollapsibleSection({

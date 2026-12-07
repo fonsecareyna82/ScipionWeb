@@ -106,6 +106,7 @@ type EditHistoryEntry = {
 
 import { SliceUrlCache, slicePalette } from "./tomogram-slices";
 import type { TomogramVolumeStack } from "@/services/ProjectService";
+import { HelpContent, type HelpEntry } from "./viewer-help";
 
 const MAX_POINTS_DEFAULT = 50000;
 const EDIT_HISTORY_LIMIT = 100;
@@ -167,43 +168,77 @@ const TOMOGRAM_CMAP_OPTIONS = [
   "turbo",
 ];
 
-const HELP_TEXT: Record<string, string> = {
-  sliceIndex:
-    "Select the tomogram slice index along the chosen axis. In 3D map mode, the same indices control the orthogonal cross-section planes.",
-  sliceLayout:
-    "Choose between a single XY slice or the orthogonal 3-views layout (XY, XZ, YZ).",
-  classFilter:
-    "Filter coordinates by their assigned class. Use All to show all classes together. Coordinates without class are grouped as unclassified.",
-  scoreFilter:
-    "Filter coordinates by numeric score/confidence. Points without score remain visible.",
-  maxPoints:
-    "Limit the number of points sent to the viewer. If more points are available, a strided downsampling is applied to preserve interactivity.",
-  brightness:
-    "Adjust slice brightness client-side. This only affects the displayed image overlay.",
-  contrast:
-    "Adjust slice contrast client-side. This only affects the displayed image overlay.",
-  tomogramColormap:
-    "Colormap used to render the tomogram slice images.",
-  pointColor:
-    "Choose the fixed color used for coordinate markers. In 3D mode, this applies when 3D color mode is set to Fixed.",
-  pointSize:
-    "Global size multiplier for coordinate circles in slices and for point sprites in the 3D map.",
-  pointColorMode3d:
-    "Choose how 3D points are colored: Fixed uses the selected color, Class uses a deterministic class-based palette, and Score maps numeric scores to a gradient.",
-  pointOpacity3d:
-    "Opacity of point sprites in the 3D map. Lower values help when many points overlap.",
-  slicePlanes3d:
-    "Show orthogonal slice planes in the 3D map. Their positions are synchronized with the X/Y/Z sliders.",
-  slicePlanesOpacity3d:
-    "Opacity of the slice planes drawn in the 3D map.",
-  showBox3d:
-    "Show the tomogram bounding box in the 3D map.",
-  showAxes3d:
-    "Show X/Y/Z axis guides in the 3D map.",
-  syncPick3d:
-    "When enabled, clicking a point in the 3D map updates the X/Y/Z slice indices to the selected coordinate.",
-  pointSize3d:
-    "Base sprite size for points in the 3D map before applying the global point size factor.",
+// What each option of the coordinates viewer does
+const HELP_TEXT: Record<string, HelpEntry> = {
+  sliceIndex: {
+    title: "Slice",
+    text: "Which slice of the tomogram is shown along each axis.",
+    note: "In the 3D map the same numbers place the cross-section planes.",
+  },
+  sliceLayout: {
+    title: "Layout",
+    options: [
+      ["Single", "one XY slice."],
+      ["3 Views", "the XY, XZ and YZ slices at once."],
+    ],
+  },
+  classFilter: {
+    title: "Class",
+    text: "Shows only the coordinates of one class.",
+    options: [
+      ["All", "every class together."],
+      ["unclassified", "the coordinates without a class."],
+    ],
+  },
+  scoreFilter: {
+    title: "Score range",
+    text: "Shows only the coordinates whose score is inside the range.",
+    note: "Coordinates without a score are always shown.",
+  },
+  maxPoints: {
+    title: "Max points",
+    text: "The most coordinates drawn at once. When there are more, an even sample of them is drawn so the viewer stays fluid.",
+  },
+  brightness: { title: "Brightness", text: "Brightness of the tomogram slice. Only the display changes." },
+  contrast: { title: "Contrast", text: "Contrast of the tomogram slice. Only the display changes." },
+  tomogramColormap: { title: "Colormap", text: "The colors used to draw the tomogram slices." },
+  pointColor: {
+    title: "Point color",
+    text: "The color of the coordinate markers.",
+    note: "In the 3D map it is used when the color mode is Fixed.",
+  },
+  pointSize: {
+    title: "Point size",
+    text: "Makes every marker larger or smaller, in the slices and in the 3D map.",
+  },
+  pointColorMode3d: {
+    title: "3D color mode",
+    options: [
+      ["Fixed", "every point with the point color."],
+      ["Class", "each class its own color."],
+      ["Score", "from low to high score along a color scale."],
+    ],
+  },
+  pointOpacity3d: {
+    title: "3D point opacity",
+    text: "How solid the points of the 3D map look.",
+    note: "Lower it when many points overlap.",
+  },
+  slicePlanes3d: {
+    title: "Slice planes",
+    text: "Shows the X, Y and Z slices as planes in the 3D map, at the positions of the slice sliders.",
+  },
+  slicePlanesOpacity3d: { title: "Plane opacity", text: "How solid the slice planes of the 3D map look." },
+  showBox3d: { title: "Show box", text: "Draws the edges of the tomogram in the 3D map." },
+  showAxes3d: { title: "Show axes", text: "Draws the X, Y and Z axes in the 3D map." },
+  syncPick3d: {
+    title: "Sync 3D pick",
+    text: "Clicking a point in the 3D map moves the X, Y and Z slices to it.",
+  },
+  pointSize3d: {
+    title: "3D point size",
+    text: "The size of the points in the 3D map, before the point size above is applied.",
+  },
 };
 
 function cloneCoordsPoints(points: Coords3dPointExt[]): Coords3dPointExt[] {
@@ -4544,48 +4579,12 @@ export default function Coords3dViewer({
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         icon={<HelpCircle size={20} />}
-        title={helpKey === "sliceIndex"
-              ? "Slice index"
-              : helpKey === "sliceLayout"
-                ? "Slice layout"
-                : helpKey === "classFilter"
-                  ? "Class filter"
-                  : helpKey === "scoreFilter"
-                    ? "Score range"
-                    : helpKey === "maxPoints"
-                      ? "Max points"
-                      : helpKey === "brightness"
-                        ? "Brightness"
-                        : helpKey === "contrast"
-                          ? "Contrast"
-                          : helpKey === "pointColor"
-                            ? "Point color"
-                            : helpKey === "pointSize"
-                              ? "Point size"
-                              : helpKey === "pointColorMode3d"
-                                ? "3D color mode"
-                                : helpKey === "pointOpacity3d"
-                                  ? "3D point opacity"
-                                  : helpKey === "slicePlanes3d"
-                                    ? "Slice planes"
-                                    : helpKey === "slicePlanesOpacity3d"
-                                      ? "Slice plane opacity"
-                                      : helpKey === "showBox3d"
-                                        ? "Show box"
-                                        : helpKey === "showAxes3d"
-                                          ? "Show axes"
-                                          : helpKey === "syncPick3d"
-                                            ? "Sync 3D pick"
-                                            : helpKey === "pointSize3d"
-                                              ? "3D point size"
-                                              : "Help"}
+        title={(helpKey && HELP_TEXT[helpKey]?.title) || "Help"}
         subtitle="What this control does"
         maxWidth="xs"
         actions={<DialogButton onClick={() => setHelpOpen(false)}>Close</DialogButton>}
       >
-        <Typography sx={{ fontSize: DIALOG_TEXT.body, lineHeight: 1.55, color: "var(--app-n-800)" }}>
-          {helpKey ? HELP_TEXT[helpKey] ?? "No help available." : ""}
-        </Typography>
+        {helpKey && <HelpContent entry={HELP_TEXT[helpKey]} showTitle={false} />}
       </DialogFrame>
     </>
   );

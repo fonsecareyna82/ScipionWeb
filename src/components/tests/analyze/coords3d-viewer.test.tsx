@@ -793,12 +793,10 @@ describe("Coords3dViewer", () => {
 
         const dialog = await screen.findByRole("dialog");
 
-        expect(within(dialog).getByText("Slice layout")).toBeInTheDocument();
-        expect(
-            within(dialog).getByText(
-                /Choose between a single XY slice or the orthogonal 3-views layout/i,
-            ),
-        ).toBeInTheDocument();
+        expect(within(dialog).getByText("Layout")).toBeInTheDocument();
+        // Each choice in bold with what it does
+        expect(within(dialog).getByText("3 Views", { selector: "strong" })).toBeInTheDocument();
+        expect(within(dialog).getByText(/the XY, XZ and YZ slices at once/)).toBeInTheDocument();
 
         fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" })[0]);
 
