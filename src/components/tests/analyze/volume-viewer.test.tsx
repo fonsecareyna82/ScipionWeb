@@ -10,6 +10,8 @@ const serviceMocks = vi.hoisted(() => ({
     getVolumeSurfaceMesh: vi.fn(),
     getVolumeData3d: vi.fn(),
     fetchProjectVolumeOutputs: vi.fn(),
+    fetchProjectProjectionAlignedSets: vi.fn(),
+    fetchAngularDistribution: vi.fn(),
 }));
 
 beforeAll(() => {
@@ -69,7 +71,7 @@ vi.mock("../../analyze/gpu-volume-view", () => ({
 const meshCapture = vi.fn(async (_options: { scale: number; transparent: boolean }) => new Blob(["png"], { type: "image/png" }));
 
 vi.mock("../../analyze/mesh-volume-view", () => ({
-    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef }: any) => {
+    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength }: any) => {
         if (captureRef) captureRef.current = meshCapture;
         return (
         <div
@@ -79,6 +81,8 @@ vi.mock("../../analyze/mesh-volume-view", () => ({
             data-opacity={opacity}
             data-render-style={JSON.stringify(renderStyle ?? {})}
             data-color-mode={colorMode ?? ""}
+            data-angular-directions={angularDistribution ? angularDistribution.directions.length : 0}
+            data-angular-spike-length={angularSpikeLength ?? ""}
             data-reset-view-key={resetViewKey}
             data-camera-preset={cameraCommand?.preset ?? ""}
             data-camera-key={cameraCommand?.key ?? 0}
@@ -247,6 +251,7 @@ describe("VolumeViewer", () => {
         vi.stubGlobal("ResizeObserver", ResizeObserverMock);
 
         serviceMocks.listOutputVolumes.mockResolvedValue(makeVolumes());
+        serviceMocks.fetchProjectProjectionAlignedSets.mockResolvedValue([]);
 
         serviceMocks.getVolumeInfo.mockImplementation(
             async (
@@ -826,6 +831,47 @@ describe("VolumeViewer", () => {
         });
         expect(view).toHaveAttribute("data-color-mode", "radial");
         expect(serviceMocks.getVolumeSurfaceMesh).toHaveBeenCalledTimes(surfaceCalls);
+    });
+
+    it("shows the angular distribution of the particles refined with the map", async () => {
+        serviceMocks.fetchProjectProjectionAlignedSets.mockResolvedValue([
+            { protocolId: "8", protocolLabel: "older refine", outputName: "outputParticles", className: "SetOfParticles", size: 900 },
+            { protocolId: "2", protocolLabel: "this refine", outputName: "outputParticles", className: "SetOfParticles", size: 1200 },
+        ]);
+        serviceMocks.fetchAngularDistribution.mockResolvedValue({
+            protocolId: "2", outputName: "outputParticles", regionCount: 2000,
+            directions: [[0, 0, 1], [0, 1, 0]], counts: [700, 500],
+            particleCount: 1200, skippedCount: 0, maxCount: 700, emptyRegionCount: 1998,
+        });
+        renderViewer();
+
+        expect(await screen.findByText("Vol A")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
+        expect(await screen.findByTestId("mock-mesh-volume")).toHaveAttribute("data-angular-directions", "0");
+        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        await waitFor(() => expect(serviceMocks.fetchProjectProjectionAlignedSets).toHaveBeenCalledWith(1));
+        // Nothing is computed until particles are chosen
+        expect(serviceMocks.fetchAngularDistribution).not.toHaveBeenCalled();
+
+        await waitFor(() => {
+            expect(screen.getByRole("combobox", { name: "Angular distribution" })).not.toHaveAttribute("aria-disabled", "true");
+        });
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Angular distribution" }));
+        const options = await screen.findAllByRole("option", { hidden: true });
+        // The particles of the protocol that made the map come first
+        expect(options.map((option) => option.textContent)).toEqual([
+            "Hidden",
+            "this refine (#2) · outputParticles · 1,200",
+            "older refine (#8) · outputParticles · 900",
+        ]);
+        fireEvent.click(options[1]);
+
+        await waitFor(() => {
+            expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-angular-directions", "2");
+        });
+        expect(serviceMocks.fetchAngularDistribution).toHaveBeenCalledWith(1, "2", "outputParticles");
+        expect(screen.getByText(/1,200 particles seen from 2 of 2,000 directions; at most 700 from one/)).toBeInTheDocument();
+        expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-angular-spike-length", "0.4");
     });
 
     it("colors the surface by the local resolution map of the project", async () => {

@@ -3369,6 +3369,50 @@ export async function fetchProjectVolumeOutputs(projectId: Id): Promise<ProjectV
   return Array.isArray(raw?.outputs) ? raw.outputs : [];
 }
 
+/** A Set aligned as projections of a map (e.g. refined particles), which can show its angular distribution. */
+export interface ProjectionAlignedSet {
+  protocolId: string;
+  protocolLabel: string;
+  outputName: string;
+  className: string;
+  size: number;
+}
+
+/** How many particles were seen from each direction: the centre of each region of the sphere and its count. */
+export interface AngularDistribution {
+  protocolId: string;
+  outputName: string;
+  regionCount: number;
+  directions: [number, number, number][];
+  counts: number[];
+  particleCount: number;
+  skippedCount: number;
+  maxCount: number;
+  emptyRegionCount: number;
+}
+
+export async function fetchProjectProjectionAlignedSets(projectId: Id): Promise<ProjectionAlignedSet[]> {
+  const res = await fetchWithAuth(`${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/projection-aligned-sets`);
+  if (!res.ok) throw await toApiError(res, "The aligned particles of the project could not be read");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.sets) ? raw.sets : [];
+}
+
+export async function fetchAngularDistribution(
+  projectId: Id,
+  protocolId: Id,
+  outputName: string,
+  regions?: number,
+): Promise<AngularDistribution> {
+  const query = regions ? `?regions=${encodeURIComponent(String(regions))}` : "";
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}` +
+      `/outputs/${encodeURIComponent(outputName)}/angular-distribution${query}`,
+  );
+  if (!res.ok) throw await toApiError(res, "The angular distribution could not be computed");
+  return (await safeJson<AngularDistribution>(res)) as AngularDistribution;
+}
+
 export async function getVolumeSurfaceMesh(
   projectId: Id,
   protocolId: Id,

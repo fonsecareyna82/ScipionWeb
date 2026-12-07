@@ -640,6 +640,9 @@ const defaultService: ProjectService = {
     ),
 
   fetchProjectVolumeOutputs: (projectId: Id) => api.fetchProjectVolumeOutputs(toId(projectId)),
+  fetchProjectProjectionAlignedSets: (projectId: Id) => api.fetchProjectProjectionAlignedSets(toId(projectId)),
+  fetchAngularDistribution: (projectId: Id, protocolId: Id, outputName: string, regions?: number) =>
+    api.fetchAngularDistribution(toId(projectId), toId(protocolId), outputName, regions),
 
   getVolumeSurfaceMesh(
     projectId,

@@ -65,6 +65,15 @@ type MeshColorLegend = {
 
 // Best resolution (fewest Å) in blue, worst in red, as local resolution maps are usually shown
 const RESOLUTION_COLORMAP = "turbo";
+// Few particles in blue, the most seen directions in red
+const ANGULAR_COLORMAP = "turbo";
+
+/** How many particles were seen from each direction (unit vectors in the map's x, y, z). */
+export type MeshAngularDistribution = {
+    directions: ArrayLike<number>[];
+    counts: ArrayLike<number>;
+    maxCount: number;
+};
 
 export type MeshVolumeViewProps = {
     mesh: VolumeSurfaceMesh;
@@ -73,6 +82,10 @@ export type MeshVolumeViewProps = {
     colorMode?: MeshColorMode;
     // The limits of the colors in localResolution mode; the mesh's own range when not given
     colorValueRange?: [number, number] | null;
+    // Spikes around the map, one per direction particles were seen from, as long as their count
+    angularDistribution?: MeshAngularDistribution | null;
+    // The length of the longest spike, as a fraction of the box radius
+    angularSpikeLength?: number;
     autoRotate?: boolean;
     displayMode?: "surface" | "mesh";
     autoRotateSpeed?: number;
@@ -209,6 +222,50 @@ function buildDensityVertexColors(
     }
 
     return colors;
+}
+
+// One thin cylinder per direction, from the sphere around the box outwards, as long and as warm as its count
+export function buildAngularSpikes(
+    distribution: MeshAngularDistribution,
+    center: THREE.Vector3,
+    baseRadius: number,
+    spikeLength: number,
+): THREE.InstancedMesh {
+    const total = distribution.directions.length;
+    const geometry = new THREE.CylinderGeometry(1, 1, 1, 8, 1);
+    geometry.translate(0, 0.5, 0);
+    const material = new THREE.MeshPhongMaterial({ color: 0xffffff });
+    const spikes = new THREE.InstancedMesh(geometry, material, total);
+    spikes.name = "angular-distribution";
+    const stops = colormapStops(ANGULAR_COLORMAP);
+    const maxCount = Math.max(1, distribution.maxCount || Math.max(...Array.from(distribution.counts)));
+    const longest = baseRadius * Math.max(0.05, spikeLength);
+    const width = baseRadius * 0.012;
+    const up = new THREE.Vector3(0, 1, 0);
+    const direction = new THREE.Vector3();
+    const position = new THREE.Vector3();
+    const rotation = new THREE.Quaternion();
+    const scale = new THREE.Vector3();
+    const matrix = new THREE.Matrix4();
+    const color = new THREE.Color();
+    const scratch = new THREE.Color();
+    for (let index = 0; index < total; index++) {
+        const raw = distribution.directions[index];
+        direction.set(Number(raw[0]), Number(raw[1]), Number(raw[2]));
+        if (direction.lengthSq() === 0) direction.copy(up);
+        direction.normalize();
+        const fraction = Math.max(0, Math.min(1, Number(distribution.counts[index]) / maxCount));
+        position.copy(direction).multiplyScalar(baseRadius).add(center);
+        rotation.setFromUnitVectors(up, direction);
+        // The rarest directions still show, as short stubs
+        scale.set(width, Math.max(longest * 0.04, longest * fraction), width);
+        matrix.compose(position, rotation, scale);
+        spikes.setMatrixAt(index, matrix);
+        spikes.setColorAt(index, sampleColormap(stops, fraction, color, scratch));
+    }
+    spikes.instanceMatrix.needsUpdate = true;
+    if (spikes.instanceColor) spikes.instanceColor.needsUpdate = true;
+    return spikes;
 }
 
 function buildResolutionVertexColors(
@@ -695,6 +752,8 @@ export default function MeshVolumeView({
     colormap = "gray",
     colorMode = "solid",
     colorValueRange = null,
+    angularDistribution = null,
+    angularSpikeLength = 0.4,
     autoRotate = false,
     autoRotateSpeed = 3.8,
     resetViewKey = 0,
@@ -754,6 +813,11 @@ export default function MeshVolumeView({
     displayModeRef.current = displayMode;
     const applyGeometryRef = useRef<() => void>(() => undefined);
     const applyInnerRef = useRef<() => void>(() => undefined);
+    const applyAngularRef = useRef<() => void>(() => undefined);
+    const angularDistributionRef = useRef(angularDistribution);
+    angularDistributionRef.current = angularDistribution;
+    const angularSpikeLengthRef = useRef(angularSpikeLength);
+    angularSpikeLengthRef.current = angularSpikeLength;
     const hasMesh = !!(mesh?.vertices?.length && mesh?.indices?.length);
     const captureRefRef = useRef(captureRef);
     captureRefRef.current = captureRef;
@@ -818,6 +882,10 @@ export default function MeshVolumeView({
     useEffect(() => {
         applyInnerRef.current();
     }, [innerMesh, innerColor]);
+
+    useEffect(() => {
+        applyAngularRef.current();
+    }, [angularDistribution, angularSpikeLength]);
 
     useEffect(() => {
         renderStyleRef.current = renderStyle;
@@ -1309,6 +1377,7 @@ export default function MeshVolumeView({
                 if (meshRef.current !== boundsMesh) {
                     boundsMesh = meshRef.current;
                     volumeBounds = getMeshVolumeLocalBounds(boundsMesh, next.boundingBox);
+                    applyAngularRef.current();
                 }
                 updateClipBounds();
             };
@@ -1332,6 +1401,27 @@ export default function MeshVolumeView({
             };
             applyInnerRef.current = applyInner;
             applyInner();
+
+            // Not clipped: the spikes stay around the whole map while it is cut
+            const spikes = new THREE.Group();
+            surfacePivot.add(spikes);
+            const applyAngular = () => {
+                for (const child of [...spikes.children]) {
+                    spikes.remove(child);
+                    disposeObject3d(child);
+                }
+                const distribution = angularDistributionRef.current;
+                const total = distribution?.directions?.length ?? 0;
+                if (distribution && total > 0) {
+                    const size = volumeBounds.getSize(new THREE.Vector3());
+                    const center = volumeBounds.getCenter(new THREE.Vector3());
+                    const baseRadius = 0.5 * Math.max(size.x, size.y, size.z);
+                    spikes.add(buildAngularSpikes(distribution, center, baseRadius, angularSpikeLengthRef.current));
+                }
+                requestRender();
+            };
+            applyAngularRef.current = applyAngular;
+            applyAngular();
             applyRenderStyle();
 
             const handleControlsChange = () => {
@@ -1568,6 +1658,7 @@ export default function MeshVolumeView({
                 applyRenderStyleRef.current = () => undefined;
                 applyGeometryRef.current = () => undefined;
                 applyInnerRef.current = () => undefined;
+                applyAngularRef.current = () => undefined;
                 if (captureRefRef.current?.current === capture) captureRefRef.current.current = null;
             };
         } catch (error: any) {

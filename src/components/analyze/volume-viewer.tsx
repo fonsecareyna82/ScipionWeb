@@ -50,7 +50,7 @@ import {
   touchCachedEntry,
 } from "./lru-object-cache";
 import type { VolumeSurfaceMesh } from "@/services/ProjectService";
-import type { ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import {
@@ -209,6 +209,10 @@ const HELP_TEXT: Record<string, string> = {
     "Solid uses one surface color. Density colors the surface from its local intensity values. Regions assigns a different color to each disconnected geometric region. Radial colors the surface by its distance from the center and Height by its position from bottom to top. Local resolution colors it by a local resolution map of the project: blue where the resolution is best, red where it is worst (these three for the surface and mesh only).",
   resolutionMap3d:
     "The map whose value colors each point of the surface, usually the local resolution map of this map. It must have the same box. Gray points have no estimate there (outside its mask).",
+  angularDistribution3d:
+    "Spikes around the map show from which directions the particles of a refinement were seen: the longer and redder, the more particles. Directions without spikes were never seen; a map refined from few directions is stretched along the missing ones.",
+  angularSpikeLength3d:
+    "The length of the longest spike, as a fraction of the box radius.",
   resolutionRange3d:
     "The resolutions (Å) of the first and last color. Narrow it to see the differences where the resolution is best.",
   lighting3d:
@@ -529,6 +533,67 @@ export default function VolumeViewer({
       cancelled = true;
     };
   }, [coloringByResolution, resolutionOutputs, svc, projectId, protocolId, outputName]);
+
+  // Spikes around the surface showing from which directions the particles of a refinement were seen
+  const [angularSets, setAngularSets] = useState<ProjectionAlignedSet[] | null>(null);
+  const [angularSetsError, setAngularSetsError] = useState<string | null>(null);
+  const [angularSourceKey, setAngularSourceKey] = useState("");
+  const [angularDistribution, setAngularDistribution] = useState<AngularDistribution | null>(null);
+  const [angularLoading, setAngularLoading] = useState(false);
+  const [angularError, setAngularError] = useState<string | null>(null);
+  const [angularSpikeLength, setAngularSpikeLength] = useState(0.4);
+  const wantsAngularSets = usesSurfaceMesh3d && viewMode === "map3d" && rightTab === "appearance";
+
+  useEffect(() => {
+    if (!wantsAngularSets || angularSets !== null) return;
+    if (typeof svc?.fetchProjectProjectionAlignedSets !== "function") {
+      setAngularSets([]);
+      return;
+    }
+    let cancelled = false;
+    svc.fetchProjectProjectionAlignedSets(projectId)
+      .then((sets) => {
+        if (cancelled) return;
+        // The particles refined together with this map first
+        const own = sets.filter((item) => String(item.protocolId) === String(protocolId));
+        setAngularSets([...own, ...sets.filter((item) => String(item.protocolId) !== String(protocolId))]);
+        setAngularSetsError(null);
+      })
+      .catch((error: any) => {
+        if (cancelled) return;
+        setAngularSets([]);
+        setAngularSetsError(error?.message || "The aligned particles of the project could not be read");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsAngularSets, angularSets, svc, projectId, protocolId]);
+
+  useEffect(() => {
+    setAngularDistribution(null);
+    setAngularError(null);
+    if (!angularSourceKey || typeof svc?.fetchAngularDistribution !== "function") {
+      setAngularLoading(false);
+      return;
+    }
+    const separator = angularSourceKey.indexOf("|");
+    let cancelled = false;
+    setAngularLoading(true);
+    svc.fetchAngularDistribution(projectId, angularSourceKey.slice(0, separator), angularSourceKey.slice(separator + 1))
+      .then((distribution) => {
+        if (!cancelled) setAngularDistribution(distribution);
+      })
+      .catch((error: any) => {
+        if (!cancelled) setAngularError(error?.message || "The angular distribution could not be computed");
+      })
+      .finally(() => {
+        if (!cancelled) setAngularLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [angularSourceKey, svc, projectId]);
+
   const needsHistogram =
     active &&
     selectedId != null &&
@@ -2678,6 +2743,8 @@ export default function VolumeViewer({
                   colormap={colormap3d}
                   colorMode={colorMode3d}
                   colorValueRange={coloringByResolution ? resolutionLimits : null}
+                  angularDistribution={angularSourceKey ? angularDistribution : null}
+                  angularSpikeLength={angularSpikeLength}
                   renderStyle={meshStyle3d}
                   lengthScale={meshLengthScale}
                   previewMesh={surfacePreviewLevel != null ? liveSurfaces.preview : null}
@@ -3378,6 +3445,21 @@ export default function VolumeViewer({
                               />
                             }
                           />
+
+                          {usesSurfaceMesh3d && (
+                            <AngularDistributionControls
+                              sets={angularSets}
+                              setsError={angularSetsError}
+                              sourceKey={angularSourceKey}
+                              onSourceChange={setAngularSourceKey}
+                              distribution={angularDistribution}
+                              loading={angularLoading}
+                              error={angularError}
+                              spikeLength={angularSpikeLength}
+                              onSpikeLengthChange={setAngularSpikeLength}
+                              onHelp={openHelp}
+                            />
+                          )}
 
                           {usesSurfaceMesh3d && (
                             <MeshLookControls
@@ -5997,6 +6079,99 @@ function SectionTitle({ title }: { title: string }) {
     >
       {title}
     </Typography>
+  );
+}
+
+// Which aligned particles show their angular distribution around the map, and how long the spikes are
+function AngularDistributionControls({
+  sets,
+  setsError,
+  sourceKey,
+  onSourceChange,
+  distribution,
+  loading,
+  error,
+  spikeLength,
+  onSpikeLengthChange,
+  onHelp,
+}: {
+  sets: ProjectionAlignedSet[] | null;
+  setsError: string | null;
+  sourceKey: string;
+  onSourceChange: (key: string) => void;
+  distribution: AngularDistribution | null;
+  loading: boolean;
+  error: string | null;
+  spikeLength: number;
+  onSpikeLengthChange: (value: number) => void;
+  onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
+}) {
+  let note: string | null = null;
+  if (setsError) note = setsError;
+  else if (error) note = error;
+  else if (sets && sets.length === 0) note = "No particles of this project are aligned to a map yet.";
+  else if (loading) note = "Counting the particles of each direction…";
+  else if (sourceKey && distribution) {
+    const covered = distribution.regionCount - distribution.emptyRegionCount;
+    note =
+      `${distribution.particleCount.toLocaleString("en-US")} particles seen from ${covered.toLocaleString("en-US")} of ` +
+      `${distribution.regionCount.toLocaleString("en-US")} directions; at most ${distribution.maxCount.toLocaleString("en-US")} from one.`;
+    if (distribution.skippedCount > 0) note += ` ${distribution.skippedCount.toLocaleString("en-US")} without an orientation.`;
+  }
+
+  return (
+    <>
+      <ParamRow
+        label="Angular distribution"
+        helpKey="angularDistribution3d"
+        onHelp={onHelp}
+        control={
+          <TextField
+            size="small"
+            select
+            value={sourceKey}
+            disabled={!sets || sets.length === 0}
+            onChange={(event) => onSourceChange(event.target.value)}
+            SelectProps={{
+              displayEmpty: true,
+              MenuProps: { disablePortal: true },
+              SelectDisplayProps: { "aria-label": "Angular distribution" } as React.HTMLAttributes<HTMLDivElement>,
+            }}
+          >
+            <MenuItem value="">{sets ? "Hidden" : "Loading…"}</MenuItem>
+            {(sets ?? []).map((item) => (
+              <MenuItem key={`${item.protocolId}|${item.outputName}`} value={`${item.protocolId}|${item.outputName}`}>
+                {`${item.protocolLabel} (#${item.protocolId}) · ${item.outputName}` +
+                  (item.size ? ` · ${item.size.toLocaleString("en-US")}` : "")}
+              </MenuItem>
+            ))}
+          </TextField>
+        }
+      />
+      {sourceKey && distribution && (
+        <ParamRow
+          label="Spike length"
+          helpKey="angularSpikeLength3d"
+          onHelp={onHelp}
+          control={
+            <Slider
+              size="small"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={spikeLength}
+              onChange={(_, value) => onSpikeLengthChange(Array.isArray(value) ? value[0] : value)}
+              aria-label="Spike length"
+            />
+          }
+        />
+      )}
+      {note && (
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
+          {note}
+        </Typography>
+      )}
+    </>
   );
 }
 

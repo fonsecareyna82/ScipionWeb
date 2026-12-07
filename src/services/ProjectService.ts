@@ -99,7 +99,7 @@ export type ProtocolViewerActionResponse = {
 // src/services/ProjectService.ts
 
 import { loadWorkflowPayload } from "@/api/projects";
-import type { ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, ProjectionAlignedSet, ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
 
 
 export type AuthenticatedRequestOptions = {
@@ -2647,6 +2647,8 @@ export interface ProjectService<
 
   /** The maps of the project, e.g. to color a surface by a local resolution map. */
   fetchProjectVolumeOutputs?(projectId: Id): Promise<ProjectVolumeOutput[]>;
+  fetchProjectProjectionAlignedSets?(projectId: Id): Promise<ProjectionAlignedSet[]>;
+  fetchAngularDistribution?(projectId: Id, protocolId: Id, outputName: string, regions?: number): Promise<AngularDistribution>;
 
   getVolumeData3d(
     projectId: Id,
