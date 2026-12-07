@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Box, ToggleButton, ToggleButtonGroup, Typography } from "@mui/material";
 import Plot from "react-plotly.js";
 
@@ -34,7 +34,35 @@ export function VolumeHistogramPlot({
     return () => observer.disconnect();
   }, []);
 
-  const showMarker = !!marker && Number.isFinite(marker.value);
+  const markerValue = marker && Number.isFinite(marker.value) ? marker.value : null;
+  const showMarker = markerValue != null;
+  // Built again only when what is drawn changes: a new layout on every render of the viewer would undo
+  // what the user picks in the plot toolbar (zoom, pan…)
+  const traces = useMemo(
+    () => [{ type: "bar" as const, ...data, marker: { color: "#5b7db1" }, hovertemplate: "Intensity %{x:.4g}<br>Count %{y:,}<extra></extra>" }],
+    [data],
+  );
+  const rangeMin = range ? range[0] : null;
+  const rangeMax = range ? range[1] : null;
+  const layout = useMemo(() => ({
+    ...size,
+    autosize: false,
+    // Keeps the zoom and the tool chosen in the toolbar while the plot updates
+    uirevision: "histogram",
+    margin: { l: 50, r: 12, t: 28, b: 44 },
+    showlegend: false,
+    bargap: 0,
+    paper_bgcolor: "rgba(0,0,0,0)",
+    plot_bgcolor: "rgba(0,0,0,0)",
+    font: { size: 12 },
+    xaxis: { title: { text: "Intensity", standoff: 6 }, range: rangeMin != null && rangeMax != null ? [rangeMin, rangeMax] : undefined, autorange: rangeMin == null, zeroline: false, automargin: true },
+    yaxis: { title: { text: "Count", standoff: 6 }, type: scale, rangemode: "tozero" as const, tickformat: "~s", zeroline: false, automargin: true, gridcolor: "#eceff3" },
+    shapes: markerValue != null
+      ? [{ type: "line" as const, xref: "x" as const, yref: "paper" as const, x0: markerValue, x1: markerValue, y0: 0, y1: 1, line: { color: MARKER_COLOR, width: 2, dash: "dash" as const } }]
+      : [],
+  }), [size, rangeMin, rangeMax, scale, markerValue]);
+  const config = useMemo(() => ({ displaylogo: false, responsive: false }), []);
+
   return (
     <Box sx={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
@@ -46,24 +74,10 @@ export function VolumeHistogramPlot({
       </Box>
       <Box ref={hostRef} sx={{ position: "relative", height: PLOT_HEIGHT, minWidth: 0, mt: 1, border: 1, borderColor: "divider", borderRadius: 1, bgcolor: "background.paper" }}>
         <Plot
-          data={[{ type: "bar", ...data, marker: { color: "#5b7db1" }, hovertemplate: "Intensity %{x:.4g}<br>Count %{y:,}<extra></extra>" }]}
-          layout={{
-            ...size,
-            autosize: false,
-            margin: { l: 50, r: 12, t: 12, b: 44 },
-            showlegend: false,
-            bargap: 0,
-            paper_bgcolor: "rgba(0,0,0,0)",
-            plot_bgcolor: "rgba(0,0,0,0)",
-            font: { size: 12 },
-            xaxis: { title: { text: "Intensity", standoff: 6 }, range: range ?? undefined, autorange: !range, zeroline: false, automargin: true },
-            yaxis: { title: { text: "Count", standoff: 6 }, type: scale, rangemode: "tozero", tickformat: "~s", zeroline: false, automargin: true, gridcolor: "#eceff3" },
-            shapes: showMarker
-              ? [{ type: "line", xref: "x", yref: "paper", x0: marker!.value, x1: marker!.value, y0: 0, y1: 1, line: { color: MARKER_COLOR, width: 2, dash: "dash" } }]
-              : [],
-          }}
+          data={traces as any}
+          layout={layout as any}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
-          config={{ displaylogo: false, responsive: false }}
+          config={config}
         />
       </Box>
       <Typography color="text.secondary" sx={{ fontSize: 13.5, mt: 1 }}>

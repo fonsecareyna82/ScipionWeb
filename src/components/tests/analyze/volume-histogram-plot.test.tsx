@@ -31,3 +31,15 @@ it("marks the surface contour with a line and says what it is", () => {
   expect(plot.mock.lastCall?.[0].layout.shapes).toEqual([expect.objectContaining({ type: "line", x0: 0.3, x1: 0.3 })]);
   expect(screen.getByText("Surface contour: 0.3")).toBeInTheDocument();
 });
+
+it("keeps the same layout while the viewer updates, so the toolbar zoom and pan are not undone", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  const data = { x: [0.5], y: [12], width: [1] };
+  const { rerender } = render(<VolumeHistogramPlot data={data} range={[0, 1]} marker={{ value: 0.3, label: "a" }} />);
+  const first = plot.mock.lastCall?.[0];
+  rerender(<VolumeHistogramPlot data={data} range={[0, 1]} marker={{ value: 0.3, label: "a" }} />);
+  const second = plot.mock.lastCall?.[0];
+  expect(second.layout).toBe(first.layout);
+  expect(second.data).toBe(first.data);
+  expect(second.layout.uirevision).toBe("histogram");
+});
