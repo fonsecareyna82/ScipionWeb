@@ -22,7 +22,7 @@ import {
 import { styled } from "@mui/material/styles";
 import { VolumeHistogramPlot } from "./volume-histogram-plot";
 import { useProjectService } from "@/ProjectServiceContext";
-import { ZoomIn, Layers3, HelpCircle, BoxIcon, Table as TableLucide, Pause, Play, Maximize2, Minimize2, RotateCcw, Ruler, Camera } from "lucide-react";
+import { ZoomIn, Layers3, HelpCircle, BoxIcon, Table as TableLucide, Pause, Play, Maximize2, Minimize2, RotateCcw, Ruler, Camera, ChevronDown, ChevronRight } from "lucide-react";
 import MeshVolumeView, { type MeshCameraState } from "./mesh-volume-view";
 import {
   DEFAULT_MESH_RENDER_STYLE,
@@ -100,7 +100,7 @@ type HistogramData = {
 
 type ViewMode = "slices" | "map3d" | "metadata";
 type ThrMode = "percentile" | "absolute";
-type RightTab = "ctrl" | "appearance" | "hist";
+type RightTab = "ctrl" | "appearance" | "overlays" | "hist";
 type Interp2d = "nearest" | "linear" | "high";
 type RenderMode3d = "volume" | "surface" | "mesh";
 // Largest side of the reduced map used for the surfaces computed in the browser.
@@ -553,7 +553,16 @@ export default function VolumeViewer({
   const [angularLoading, setAngularLoading] = useState(false);
   const [angularError, setAngularError] = useState<string | null>(null);
   const [angularSpikeLength, setAngularSpikeLength] = useState(0.4);
-  const wantsAngularSets = usesSurfaceMesh3d && viewMode === "map3d" && rightTab === "appearance";
+  const wantsAngularSets = usesSurfaceMesh3d && viewMode === "map3d" && rightTab === "overlays";
+
+  // Overlays exist only over the 3D map
+  useEffect(() => {
+    if (viewMode !== "map3d" && rightTab === "overlays") setRightTab("ctrl");
+  }, [viewMode, rightTab]);
+
+  // In the surface, a solid color has its own picker and Regions or a resolution map bring their colors
+  const showColormap3d =
+    colorMode3d !== "components" && !coloringByResolution && !(usesSurfaceMesh3d && colorMode3d === "solid");
 
   useEffect(() => {
     if (!wantsAngularSets || angularSets !== null) return;
@@ -2569,6 +2578,27 @@ export default function VolumeViewer({
               </Popover>
 
               {viewMode === "map3d" && (
+                <TextField
+                  size="small"
+                  select
+                  value=""
+                  aria-label="3D camera preset"
+                  onChange={(event) => applyCameraPreset3d(event.target.value as VolumeCameraPreset)}
+                  SelectProps={{
+                    displayEmpty: true,
+                    renderValue: () => "View",
+                    MenuProps: { disablePortal: true },
+                    SelectDisplayProps: { "aria-label": "3D camera preset" } as React.HTMLAttributes<HTMLDivElement>,
+                  }}
+                  sx={{ minWidth: 92, "& .MuiInputBase-root": { fontSize: 13.5, height: 32 } }}
+                >
+                  {CAMERA_PRESET_LABELS.map((item) => (
+                    <MenuItem key={item.value} value={item.value} sx={{ fontSize: 13.5 }}>{item.label}</MenuItem>
+                  ))}
+                </TextField>
+              )}
+
+              {viewMode === "map3d" && (
                 <Tooltip title="Reset 3D view (double-click)">
                   <IconButton
                     size="small"
@@ -2935,8 +2965,9 @@ export default function VolumeViewer({
                   }}
                   sx={{ flexShrink: 0 }}
                 >
-                  <ToggleButton value="ctrl">Controls</ToggleButton>
-                  <ToggleButton value="appearance">Appearance</ToggleButton>
+                  <ToggleButton value="ctrl">{viewMode === "map3d" ? "Map" : "Controls"}</ToggleButton>
+                  <ToggleButton value="appearance">{viewMode === "map3d" ? "Look" : "Appearance"}</ToggleButton>
+                  {viewMode === "map3d" && <ToggleButton value="overlays">Overlays</ToggleButton>}
                   <ToggleButton value="hist">Histogram</ToggleButton>
                 </ToggleButtonGroup>
 
@@ -3371,204 +3402,9 @@ export default function VolumeViewer({
                     </Box>
                   )}
 
-                  {(rightTab === "ctrl" || rightTab === "appearance") && viewMode === "map3d" && (
+                  {rightTab === "ctrl" && viewMode === "map3d" && (
                     <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25, marginRight: "12px" }}>
-                      {rightTab === "ctrl" && (
-                        <>
-                          <SectionTitle title="Data" />
-                          <ParamRow
-                            label="Quality"
-                            helpKey="maxDim3d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                select
-                                value={maxDim3d}
-                                onChange={(e) => setMaxDim3d(Number(e.target.value))}
-                                SelectProps={{ MenuProps: { disablePortal: true } }}
-                              >
-                                <MenuItem value={128}>Fast</MenuItem>
-                                <MenuItem value={256}>Balanced</MenuItem>
-                                <MenuItem value={384}>High</MenuItem>
-                                <MenuItem value={512}>Maximum</MenuItem>
-                              </TextField>
-                            }
-                          />
-                          <ParamRow
-                            label="Method"
-                            helpKey="method3d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                select
-                                value={method3d}
-                                onChange={(e) => setMethod3d(e.target.value as any)}
-                                SelectProps={{ MenuProps: { disablePortal: true } }}
-                              >
-                                <MenuItem value="binning">binning</MenuItem>
-                                <MenuItem value="stride">stride</MenuItem>
-                                <MenuItem value="none">none</MenuItem>
-                              </TextField>
-                            }
-                          />
-
-                          <Button
-                            size="small"
-                            variant={dataDirty ? "contained" : "outlined"}
-                            onClick={() => void load3d({ force: true })}
-                            disabled={selectedId == null || mapLoading}
-                            sx={{ textTransform: "none", borderRadius: 1.5 }}
-                          >
-                            Reload data
-                          </Button>
-
-                          <Divider />
-                        </>
-                      )}
-
-                      {rightTab === "appearance" && (
-                        <>
-                          <SectionTitle title="Appearance" />
-                          <ParamRow
-                            label="Camera"
-                            helpKey="cameraPreset3d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                select
-                                value=""
-                                aria-label="3D camera preset"
-                                onChange={(event) => applyCameraPreset3d(event.target.value as VolumeCameraPreset)}
-                                SelectProps={{ displayEmpty: true, MenuProps: { disablePortal: true } }}
-                              >
-                                <MenuItem value="" disabled>Choose view</MenuItem>
-                                {CAMERA_PRESET_LABELS.map((item) => (
-                                  <MenuItem key={item.value} value={item.value}>{item.label}</MenuItem>
-                                ))}
-                              </TextField>
-                            }
-                          />
-                          <ParamRow
-                            label="Color"
-                            helpKey="colorMode3d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                select
-                                value={usesSurfaceMesh3d ? colorMode3d : volumeColorMode3d}
-                                onChange={(event) => setColorMode3d(event.target.value as MeshColorMode3d)}
-                                SelectProps={{
-                                  MenuProps: { disablePortal: true },
-                                  SelectDisplayProps: { "aria-label": "Surface coloring" } as React.HTMLAttributes<HTMLDivElement>,
-                                }}
-                              >
-                                <MenuItem value="solid">Solid</MenuItem>
-                                <MenuItem value="density">Density</MenuItem>
-                                <MenuItem value="components">Regions</MenuItem>
-                                {usesSurfaceMesh3d && <MenuItem value="radial">Radial</MenuItem>}
-                                {usesSurfaceMesh3d && <MenuItem value="height">Height</MenuItem>}
-                                {usesSurfaceMesh3d && <MenuItem value="localResolution">Local resolution</MenuItem>}
-                              </TextField>
-                            }
-                          />
-                          {coloringByResolution && (
-                            <ResolutionColorControls
-                              outputs={resolutionOutputs}
-                              outputsError={resolutionOutputsError}
-                              sourceKey={resolutionSourceKey}
-                              onSourceChange={setResolutionSourceKey}
-                              meshRange={surfaceMesh?.colorRange ?? null}
-                              meshColored={!!surfaceMesh?.colorValues}
-                              limits={resolutionLimits}
-                              onLimitsChange={setResolutionLimits}
-                              onHelp={openHelp}
-                            />
-                          )}
-                          <ParamRow
-                            label="Colormap"
-                            helpKey="colormap3d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                select
-                                value={colormap3d}
-                                disabled={colorMode3d === "components" || coloringByResolution}
-                                onChange={(e) => setColormap3d(e.target.value)}
-                                SelectProps={{ MenuProps: { disablePortal: true } }}
-                              >
-                                {CMAP_OPTIONS.map((cm) => (
-                                  <MenuItem key={cm} value={cm}>{cm}</MenuItem>
-                                ))}
-                              </TextField>
-                            }
-                          />
-
-                          <ParamRow
-                            label="Opacity"
-                            helpKey="opacity3d"
-                            onHelp={openHelp}
-                            control={
-                              <TextField
-                                size="small"
-                                type="number"
-                                value={opacity3d}
-                                onChange={(e) => setOpacity3d(clampFloat(e.target.value, 0.05, 1))}
-                                inputProps={{ min: 0.05, max: 1, step: 0.05 }}
-                              />
-                            }
-                          />
-
-                          {usesSurfaceMesh3d && (
-                            <AtomicModelControls
-                              models={atomicModels}
-                              modelsError={atomicModelsError}
-                              modelKey={atomicKey}
-                              onModelChange={setAtomicKey}
-                              data={atomicData}
-                              loading={atomicLoading}
-                              error={atomicError}
-                              style={atomicStyle}
-                              onStyleChange={setAtomicStyle}
-                              onHelp={openHelp}
-                            />
-                          )}
-
-                          {usesSurfaceMesh3d && (
-                            <AngularDistributionControls
-                              sets={angularSets}
-                              setsError={angularSetsError}
-                              sourceKey={angularSourceKey}
-                              onSourceChange={setAngularSourceKey}
-                              distribution={angularDistribution}
-                              loading={angularLoading}
-                              error={angularError}
-                              spikeLength={angularSpikeLength}
-                              onSpikeLengthChange={setAngularSpikeLength}
-                              onHelp={openHelp}
-                            />
-                          )}
-
-                          {usesSurfaceMesh3d && (
-                            <MeshLookControls
-                              style={meshStyle3d}
-                              solidColor={colorMode3d === "solid"}
-                              onChange={updateMeshStyle3d}
-                              onHelp={openHelp}
-                            />
-                          )}
-
-                          <Divider />
-                        </>
-                      )}
-
-                      {rightTab === "ctrl" && (
-                        <>
-                          <SectionTitle title="Rendering" />
+                      <SectionTitle title="Display" />
                           <ParamRow
                             label="Mode"
                             helpKey="isoRenderMode3d"
@@ -3586,110 +3422,6 @@ export default function VolumeViewer({
                               </ToggleButtonGroup>
                             }
                           />
-
-                          <Divider />
-
-                          <VolumeClippingControls
-                            bounds={clipBounds3d}
-                            dims={dims}
-                            sliceVisibility={slicePlanes3d}
-                            slicePlaneOpacity={slicePlaneOpacity3d}
-                            retainedPercent={clippedVolumePercent3d}
-                            onBoundsChange={(axis, range) => { setDraggingClip3d(true); updateClipBounds3d(axis, range); }}
-                            onBoundsChangeEnd={() => setDraggingClip3d(false)}
-                            onResetBounds={() => { setDraggingClip3d(false); setClipBounds3d(createFullVolumeClipBounds()); }}
-                            onSliceVisibilityChange={setSlicePlanes3d}
-                            onSlicePlaneOpacityChange={setSlicePlaneOpacity3d}
-                            onHelp={openHelp}
-                          />
-                          {usesSurfaceMesh3d && clippingSlices.loading && <Typography role="status" variant="caption">Loading clipping slices…</Typography>}
-                          {usesSurfaceMesh3d && clippingSlices.error && <Box role="alert"><Typography variant="caption" color="error">{clippingSlices.error}</Typography><Button size="small" onClick={clippingSlices.retry}>Retry slices</Button></Box>}
-
-                          {usesSurfaceMesh3d && (
-                            <>
-                              <ParamRow
-                                label="Hide dust"
-                                helpKey="hideDust3d"
-                                onHelp={openHelp}
-                                control={
-                                  <TextField
-                                    size="small"
-                                    select
-                                    value={surfaceDust3d}
-                                    disabled={
-                                      selectedId == null ||
-                                      mapLoading ||
-                                      surfaceRefreshing
-                                    }
-                                    onChange={(event) => {
-                                      const value = Number(event.target.value);
-
-                                      setSurfaceDust3d(value);
-
-                                      if (surfaceMesh) {
-                                        void reloadSurfaceMesh(
-                                          surfaceLevel3d,
-                                          {
-                                            silent: true,
-                                            minComponentTriangles: value,
-                                          },
-                                        );
-                                      }
-                                    }}
-                                    SelectProps={{
-                                      MenuProps: { disablePortal: true },
-                                    }}
-                                  >
-                                    <MenuItem value={0}>Off</MenuItem>
-                                    <MenuItem value={100}>Light</MenuItem>
-                                    <MenuItem value={400}>Standard</MenuItem>
-                                    <MenuItem value={1000}>Strong</MenuItem>
-                                  </TextField>
-                                }
-                              />
-
-                              <ParamRow
-                                label="Smoothing"
-                                helpKey="surfaceSmoothing3d"
-                                onHelp={openHelp}
-                                control={
-                                  <TextField
-                                    size="small"
-                                    select
-                                    value={surfaceSmoothing3d}
-                                    disabled={
-                                      selectedId == null ||
-                                      mapLoading ||
-                                      surfaceRefreshing
-                                    }
-                                    onChange={(event) => {
-                                      const value = Number(event.target.value);
-
-                                      setSurfaceSmoothing3d(value);
-
-                                      if (surfaceMesh) {
-                                        void reloadSurfaceMesh(
-                                          surfaceLevel3d,
-                                          {
-                                            silent: true,
-                                            smoothingIterations: value,
-                                          },
-                                        );
-                                      }
-                                    }}
-                                    SelectProps={{
-                                      MenuProps: { disablePortal: true },
-                                    }}
-                                  >
-                                    <MenuItem value={0}>Off</MenuItem>
-                                    <MenuItem value={2}>Low</MenuItem>
-                                    <MenuItem value={4}>Medium</MenuItem>
-                                    <MenuItem value={8}>High</MenuItem>
-                                  </TextField>
-                                }
-                              />
-                            </>
-                          )}
 
                           {renderMode3d === "volume" ? (
                             <>
@@ -3783,8 +3515,8 @@ export default function VolumeViewer({
                             </>
                           ) : null}
 
-                          {usesSurfaceMesh3d && (
-                            <>
+                      {usesSurfaceMesh3d && (
+                        <>
                               {surfaceLevelRange && (
                                 <SurfaceLevelHistogramSlider
                                   histogram={histogram}
@@ -3806,6 +3538,49 @@ export default function VolumeViewer({
                                     void reloadSurfaceMesh(level, { silent: true });
                                   }}
                                 />
+                              )}
+
+                              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
+                                <Button
+                                  size="small"
+                                  variant="outlined"
+                                  disabled={selectedId == null || mapLoading || surfaceRefreshing}
+                                  onClick={() => {
+                                    setSurfaceLevel3d(null);
+                                    void reloadSurfaceMesh(null, { silent: true });
+                                  }}
+                                  sx={{ textTransform: "none", borderRadius: 1.5 }}
+                                >
+                                  Auto contour
+                                </Button>
+
+                                {surfaceRefreshing && (
+                                  <>
+                                    <Typography variant="caption" color="text.secondary">
+                                      updating surface…
+                                    </Typography>
+                                    <Button
+                                      size="small"
+                                      variant="text"
+                                      onClick={cancelSurfaceRefresh}
+                                      sx={{ textTransform: "none", minWidth: 0 }}
+                                    >
+                                      Cancel
+                                    </Button>
+                                  </>
+                                )}
+                              </Box>
+
+                              {surfaceRefreshError && (
+                                <Typography variant="caption" color="warning.main">
+                                  {surfaceRefreshError}
+                                </Typography>
+                              )}
+
+                              {surfaceResolvedLevel != null && (
+                                <Typography variant="caption" color="text.secondary">
+                                  Current contour: {formatSci(surfaceResolvedLevel)}
+                                </Typography>
                               )}
 
                               <ParamRow
@@ -3863,58 +3638,310 @@ export default function VolumeViewer({
                                   onCommit={(level) => setInnerSurfaceLevel3d(level)}
                                 />
                               )}
-
-                              <Box sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap" }}>
-                                <Button
-                                  size="small"
-                                  variant="outlined"
-                                  disabled={selectedId == null || mapLoading || surfaceRefreshing}
-                                  onClick={() => {
-                                    setSurfaceLevel3d(null);
-                                    void reloadSurfaceMesh(null, { silent: true });
-                                  }}
-                                  sx={{ textTransform: "none", borderRadius: 1.5 }}
-                                >
-                                  Auto contour
-                                </Button>
-
-                                {surfaceRefreshing && (
-                                  <>
-                                    <Typography variant="caption" color="text.secondary">
-                                      updating surface…
-                                    </Typography>
-                                    <Button
-                                      size="small"
-                                      variant="text"
-                                      onClick={cancelSurfaceRefresh}
-                                      sx={{ textTransform: "none", minWidth: 0 }}
-                                    >
-                                      Cancel
-                                    </Button>
-                                  </>
-                                )}
-                              </Box>
-
-                              {surfaceRefreshError && (
-                                <Typography variant="caption" color="warning.main">
-                                  {surfaceRefreshError}
-                                </Typography>
-                              )}
-
-                              {surfaceResolvedLevel != null && (
-                                <Typography variant="caption" color="text.secondary">
-                                  Current contour: {formatSci(surfaceResolvedLevel)}
-                                </Typography>
-                              )}
-                            </>
-                          )}
+                        </>
+                      )}
 
                           {!surfaceLevelRange && (
                             <Typography variant="caption" color="text.secondary">
                               Contour control will be available when the surface is ready.
                             </Typography>
                           )}
+
+                          {usesSurfaceMesh3d && (
+                            <>
+                              <Divider />
+                              <SectionTitle title="Clean surface" />
+                              <ParamRow
+                                label="Hide dust"
+                                helpKey="hideDust3d"
+                                onHelp={openHelp}
+                                control={
+                                  <TextField
+                                    size="small"
+                                    select
+                                    value={surfaceDust3d}
+                                    disabled={
+                                      selectedId == null ||
+                                      mapLoading ||
+                                      surfaceRefreshing
+                                    }
+                                    onChange={(event) => {
+                                      const value = Number(event.target.value);
+
+                                      setSurfaceDust3d(value);
+
+                                      if (surfaceMesh) {
+                                        void reloadSurfaceMesh(
+                                          surfaceLevel3d,
+                                          {
+                                            silent: true,
+                                            minComponentTriangles: value,
+                                          },
+                                        );
+                                      }
+                                    }}
+                                    SelectProps={{
+                                      MenuProps: { disablePortal: true },
+                                    }}
+                                  >
+                                    <MenuItem value={0}>Off</MenuItem>
+                                    <MenuItem value={100}>Light</MenuItem>
+                                    <MenuItem value={400}>Standard</MenuItem>
+                                    <MenuItem value={1000}>Strong</MenuItem>
+                                  </TextField>
+                                }
+                              />
+
+                              <ParamRow
+                                label="Smoothing"
+                                helpKey="surfaceSmoothing3d"
+                                onHelp={openHelp}
+                                control={
+                                  <TextField
+                                    size="small"
+                                    select
+                                    value={surfaceSmoothing3d}
+                                    disabled={
+                                      selectedId == null ||
+                                      mapLoading ||
+                                      surfaceRefreshing
+                                    }
+                                    onChange={(event) => {
+                                      const value = Number(event.target.value);
+
+                                      setSurfaceSmoothing3d(value);
+
+                                      if (surfaceMesh) {
+                                        void reloadSurfaceMesh(
+                                          surfaceLevel3d,
+                                          {
+                                            silent: true,
+                                            smoothingIterations: value,
+                                          },
+                                        );
+                                      }
+                                    }}
+                                    SelectProps={{
+                                      MenuProps: { disablePortal: true },
+                                    }}
+                                  >
+                                    <MenuItem value={0}>Off</MenuItem>
+                                    <MenuItem value={2}>Low</MenuItem>
+                                    <MenuItem value={4}>Medium</MenuItem>
+                                    <MenuItem value={8}>High</MenuItem>
+                                  </TextField>
+                                }
+                              />
+                            </>
+                          )}
+
+                      <Divider />
+
+                          <VolumeClippingControls
+                            bounds={clipBounds3d}
+                            dims={dims}
+                            sliceVisibility={slicePlanes3d}
+                            slicePlaneOpacity={slicePlaneOpacity3d}
+                            retainedPercent={clippedVolumePercent3d}
+                            onBoundsChange={(axis, range) => { setDraggingClip3d(true); updateClipBounds3d(axis, range); }}
+                            onBoundsChangeEnd={() => setDraggingClip3d(false)}
+                            onResetBounds={() => { setDraggingClip3d(false); setClipBounds3d(createFullVolumeClipBounds()); }}
+                            onSliceVisibilityChange={setSlicePlanes3d}
+                            onSlicePlaneOpacityChange={setSlicePlaneOpacity3d}
+                            onHelp={openHelp}
+                          />
+                          {usesSurfaceMesh3d && clippingSlices.loading && <Typography role="status" variant="caption">Loading clipping slices…</Typography>}
+                          {usesSurfaceMesh3d && clippingSlices.error && <Box role="alert"><Typography variant="caption" color="error">{clippingSlices.error}</Typography><Button size="small" onClick={clippingSlices.retry}>Retry slices</Button></Box>}
+
+                      <Divider />
+
+                      <CollapsibleSection title="Data">
+                          <ParamRow
+                            label="Quality"
+                            helpKey="maxDim3d"
+                            onHelp={openHelp}
+                            control={
+                              <TextField
+                                size="small"
+                                select
+                                value={maxDim3d}
+                                onChange={(e) => setMaxDim3d(Number(e.target.value))}
+                                SelectProps={{ MenuProps: { disablePortal: true }, SelectDisplayProps: { "aria-label": "3D quality" } as React.HTMLAttributes<HTMLDivElement> }}
+                              >
+                                <MenuItem value={128}>Fast</MenuItem>
+                                <MenuItem value={256}>Balanced</MenuItem>
+                                <MenuItem value={384}>High</MenuItem>
+                                <MenuItem value={512}>Maximum</MenuItem>
+                              </TextField>
+                            }
+                          />
+                          <ParamRow
+                            label="Method"
+                            helpKey="method3d"
+                            onHelp={openHelp}
+                            control={
+                              <TextField
+                                size="small"
+                                select
+                                value={method3d}
+                                onChange={(e) => setMethod3d(e.target.value as any)}
+                                SelectProps={{ MenuProps: { disablePortal: true }, SelectDisplayProps: { "aria-label": "3D downsampling method" } as React.HTMLAttributes<HTMLDivElement> }}
+                              >
+                                <MenuItem value="binning">binning</MenuItem>
+                                <MenuItem value="stride">stride</MenuItem>
+                                <MenuItem value="none">none</MenuItem>
+                              </TextField>
+                            }
+                          />
+
+                          <Button
+                            size="small"
+                            variant={dataDirty ? "contained" : "outlined"}
+                            onClick={() => void load3d({ force: true })}
+                            disabled={selectedId == null || mapLoading}
+                            sx={{ textTransform: "none", borderRadius: 1.5 }}
+                          >
+                            Reload data
+                          </Button>
+                      </CollapsibleSection>
+                    </Box>
+                  )}
+
+                  {rightTab === "appearance" && viewMode === "map3d" && (
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25, marginRight: "12px" }}>
+                      <SectionTitle title="Coloring" />
+                          <ParamRow
+                            label="Coloring"
+                            helpKey="colorMode3d"
+                            onHelp={openHelp}
+                            control={
+                              <TextField
+                                size="small"
+                                select
+                                value={usesSurfaceMesh3d ? colorMode3d : volumeColorMode3d}
+                                onChange={(event) => setColorMode3d(event.target.value as MeshColorMode3d)}
+                                SelectProps={{
+                                  MenuProps: { disablePortal: true },
+                                  SelectDisplayProps: { "aria-label": "Surface coloring" } as React.HTMLAttributes<HTMLDivElement>,
+                                }}
+                              >
+                                <MenuItem value="solid">Solid</MenuItem>
+                                <MenuItem value="density">Density</MenuItem>
+                                <MenuItem value="components">Regions</MenuItem>
+                                {usesSurfaceMesh3d && <MenuItem value="radial">Radial</MenuItem>}
+                                {usesSurfaceMesh3d && <MenuItem value="height">Height</MenuItem>}
+                                {usesSurfaceMesh3d && <MenuItem value="localResolution">Local resolution</MenuItem>}
+                              </TextField>
+                            }
+                          />
+                          {coloringByResolution && (
+                            <ResolutionColorControls
+                              outputs={resolutionOutputs}
+                              outputsError={resolutionOutputsError}
+                              sourceKey={resolutionSourceKey}
+                              onSourceChange={setResolutionSourceKey}
+                              meshRange={surfaceMesh?.colorRange ?? null}
+                              meshColored={!!surfaceMesh?.colorValues}
+                              limits={resolutionLimits}
+                              onLimitsChange={setResolutionLimits}
+                              onHelp={openHelp}
+                            />
+                          )}
+                          {usesSurfaceMesh3d && colorMode3d === "solid" && (
+                            <SurfaceColorRow
+                              color={meshStyle3d.surfaceColor ?? null}
+                              onChange={(surfaceColor) => updateMeshStyle3d({ surfaceColor })}
+                              onHelp={openHelp}
+                            />
+                          )}
+                          {showColormap3d && (
+                          <ParamRow
+                            label="Colormap"
+                            helpKey="colormap3d"
+                            onHelp={openHelp}
+                            control={
+                              <TextField
+                                size="small"
+                                select
+                                value={colormap3d}
+                                onChange={(e) => setColormap3d(e.target.value)}
+                                SelectProps={{ MenuProps: { disablePortal: true } }}
+                              >
+                                {CMAP_OPTIONS.map((cm) => (
+                                  <MenuItem key={cm} value={cm}>{cm}</MenuItem>
+                                ))}
+                              </TextField>
+                            }
+                          />
+                          )}
+
+                          <ParamRow
+                            label="Opacity"
+                            helpKey="opacity3d"
+                            onHelp={openHelp}
+                            control={
+                              <TextField
+                                size="small"
+                                type="number"
+                                value={opacity3d}
+                                onChange={(e) => setOpacity3d(clampFloat(e.target.value, 0.05, 1))}
+                                inputProps={{ min: 0.05, max: 1, step: 0.05 }}
+                              />
+                            }
+                          />
+
+                          {usesSurfaceMesh3d && (
+                            <>
+                              <Divider />
+                              <CollapsibleSection title="Lighting & scene">
+                                <MeshLookControls style={meshStyle3d} onChange={updateMeshStyle3d} onHelp={openHelp} />
+                              </CollapsibleSection>
+                            </>
+                          )}
+                    </Box>
+                  )}
+
+                  {rightTab === "overlays" && viewMode === "map3d" && (
+                    <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25, marginRight: "12px" }}>
+                      {usesSurfaceMesh3d ? (
+                        <>
+                          <SectionTitle title="Atomic model" />
+                          {usesSurfaceMesh3d && (
+                            <AtomicModelControls
+                              models={atomicModels}
+                              modelsError={atomicModelsError}
+                              modelKey={atomicKey}
+                              onModelChange={setAtomicKey}
+                              data={atomicData}
+                              loading={atomicLoading}
+                              error={atomicError}
+                              style={atomicStyle}
+                              onStyleChange={setAtomicStyle}
+                              onHelp={openHelp}
+                            />
+                          )}
+
+                          <Divider />
+                          <SectionTitle title="Angular distribution" />
+                          {usesSurfaceMesh3d && (
+                            <AngularDistributionControls
+                              sets={angularSets}
+                              setsError={angularSetsError}
+                              sourceKey={angularSourceKey}
+                              onSourceChange={setAngularSourceKey}
+                              distribution={angularDistribution}
+                              loading={angularLoading}
+                              error={angularError}
+                              spikeLength={angularSpikeLength}
+                              onSpikeLengthChange={setAngularSpikeLength}
+                              onHelp={openHelp}
+                            />
+                          )}
                         </>
+                      ) : (
+                        <Typography color="text.secondary" sx={{ fontSize: 13.5 }}>
+                          Atomic models and angular distributions are drawn over the surface: choose surface or mesh in Map.
+                        </Typography>
                       )}
                     </Box>
                   )}
@@ -6226,7 +6253,7 @@ function AtomicModelControls({
   return (
     <>
       <ParamRow
-        label="Atomic model"
+        label="Model"
         helpKey="atomicModel3d"
         onHelp={onHelp}
         control={
@@ -6270,7 +6297,7 @@ function AtomicModelControls({
             }
           />
           <ParamRow
-            label="Color"
+            label="Model color"
             helpKey="atomicColor3d"
             onHelp={onHelp}
             control={
@@ -6343,7 +6370,7 @@ function AngularDistributionControls({
   return (
     <>
       <ParamRow
-        label="Angular distribution"
+        label="Particles"
         helpKey="angularDistribution3d"
         onHelp={onHelp}
         control={
@@ -6553,23 +6580,19 @@ const MESH_BACKGROUND_OPTIONS: Array<{ value: MeshBackground; label: string }> =
   { value: "gradient", label: "Gradient" },
 ];
 
-// How the surface looks: lighting, silhouettes, background, depth cue,
-// projection and the color of the solid surface.
+// How the scene around the surface looks: lighting, silhouettes, background, depth cue, caps and projection.
 function MeshLookControls({
   style,
-  solidColor,
   onChange,
   onHelp,
 }: {
   style: MeshRenderStyle;
-  solidColor: boolean;
   onChange: (patch: Partial<MeshRenderStyle>) => void;
   onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
 }) {
   const selectProps = { MenuProps: { disablePortal: true } };
   return (
     <>
-      <SectionTitle title="Surface look" />
       <ParamRow
         label="Lighting"
         helpKey="lighting3d"
@@ -6666,32 +6689,66 @@ function MeshLookControls({
           </ToggleButtonGroup>
         }
       />
-      {solidColor && (
-        <ParamRow
-          label="Surface color"
-          helpKey="surfaceColor3d"
-          onHelp={onHelp}
-          control={
-            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
-              <input
-                type="color"
-                aria-label="Surface color"
-                value={style.surfaceColor ?? "#52b894"}
-                onChange={(event) => onChange({ surfaceColor: event.target.value })}
-                style={{ width: 36, height: 26, padding: 0, border: "none", background: "none", cursor: "pointer" }}
-              />
-              <Button
-                size="small"
-                disabled={!style.surfaceColor}
-                onClick={() => onChange({ surfaceColor: null })}
-                sx={{ textTransform: "none", minWidth: 0 }}
-              >
-                Reset
-              </Button>
-            </Box>
-          }
-        />
-      )}
+    </>
+  );
+}
+
+// The color of a solid surface, and going back to the one of the colormap
+function SurfaceColorRow({
+  color,
+  onChange,
+  onHelp,
+}: {
+  color: string | null;
+  onChange: (color: string | null) => void;
+  onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
+}) {
+  return (
+    <ParamRow
+      label="Surface color"
+      helpKey="surfaceColor3d"
+      onHelp={onHelp}
+      control={
+        <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+          <input
+            type="color"
+            aria-label="Surface color"
+            value={color ?? "#52b894"}
+            onChange={(event) => onChange(event.target.value)}
+            style={{ width: 36, height: 26, padding: 0, border: "none", background: "none", cursor: "pointer" }}
+          />
+          <Button size="small" disabled={!color} onClick={() => onChange(null)} sx={{ textTransform: "none", minWidth: 0 }}>
+            Reset
+          </Button>
+        </Box>
+      }
+    />
+  );
+}
+
+// A group of options that is seldom changed: closed until its title is clicked
+function CollapsibleSection({
+  title,
+  defaultOpen = false,
+  children,
+}: {
+  title: string;
+  defaultOpen?: boolean;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  return (
+    <>
+      <Button
+        size="small"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        startIcon={open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        sx={{ justifyContent: "flex-start", textTransform: "none", color: "text.primary", fontWeight: 600, px: 0.5 }}
+      >
+        {title}
+      </Button>
+      {open && <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>{children}</Box>}
     </>
   );
 }

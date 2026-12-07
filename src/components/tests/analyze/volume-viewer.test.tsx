@@ -631,12 +631,12 @@ describe("VolumeViewer", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Expand 3D view" }));
         expect(screen.queryByText("Volumes")).not.toBeInTheDocument();
-        expect(screen.queryByRole("button", { name: "Controls" })).not.toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Map" })).not.toBeInTheDocument();
         expect(screen.getByRole("button", { name: "Restore 3D panels" })).toBeInTheDocument();
 
         fireEvent.keyDown(window, { key: "Escape" });
         expect(await screen.findByText("Volumes")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Controls" })).toBeInTheDocument();
+        expect(screen.getByRole("button", { name: "Map" })).toBeInTheDocument();
     });
 
     it("resets the active 3D renderer without reloading its data", async () => {
@@ -785,13 +785,9 @@ describe("VolumeViewer", () => {
         expect(await screen.findByText("Vol A")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
         expect(await screen.findByTestId("mock-mesh-volume")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Appearance" })).toBeInTheDocument();
-        expect(screen.queryByText("Choose view", { selector: '[role="combobox"]' })).not.toBeInTheDocument();
-
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
-
+        // The camera presets live in the bar over the 3D view
         const chooseCameraPreset = async (label: string) => {
-            fireEvent.mouseDown(screen.getByText("Choose view", { selector: '[role="combobox"]' }));
+            fireEvent.mouseDown(screen.getByRole("combobox", { name: "3D camera preset" }));
             fireEvent.click(await screen.findByText(label, { selector: "li" }));
         };
 
@@ -810,7 +806,8 @@ describe("VolumeViewer", () => {
         fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
         expect(await screen.findByTestId("mock-mesh-volume")).toBeInTheDocument();
         const surfaceCalls = serviceMocks.getVolumeSurfaceMesh.mock.calls.length;
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
+        fireEvent.click(screen.getByRole("button", { name: "Lighting & scene" }));
 
         const choose = async (comboboxLabel: string, option: string) => {
             fireEvent.mouseDown(screen.getByRole("combobox", { name: comboboxLabel }));
@@ -883,7 +880,7 @@ describe("VolumeViewer", () => {
         expect(await screen.findByText("Vol A")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
         expect(await screen.findByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-atoms", "0");
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Overlays" }));
         await waitFor(() => {
             expect(screen.getByRole("combobox", { name: "Atomic model" })).not.toHaveAttribute("aria-disabled", "true");
         });
@@ -924,7 +921,7 @@ describe("VolumeViewer", () => {
         expect(await screen.findByText("Vol A")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
         expect(await screen.findByTestId("mock-mesh-volume")).toHaveAttribute("data-angular-directions", "0");
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Overlays" }));
         await waitFor(() => expect(serviceMocks.fetchProjectProjectionAlignedSets).toHaveBeenCalledWith(1));
         // Nothing is computed until particles are chosen
         expect(serviceMocks.fetchAngularDistribution).not.toHaveBeenCalled();
@@ -961,7 +958,7 @@ describe("VolumeViewer", () => {
         expect(await screen.findByText("Vol A")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
         expect(await screen.findByTestId("mock-mesh-volume")).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.click(screen.getByRole("button", { name: "Look" }));
         fireEvent.mouseDown(screen.getByRole("combobox", { name: "Surface coloring" }));
         fireEvent.click(await screen.findByText("Local resolution", { selector: "li" }));
 
@@ -1497,7 +1494,8 @@ describe("VolumeViewer", () => {
             );
         });
 
-        const qualitySelect = screen.getAllByRole("combobox")[0];
+        fireEvent.click(screen.getByRole("button", { name: "Data" }));
+        const qualitySelect = screen.getByRole("combobox", { name: "3D quality" });
         fireEvent.mouseDown(qualitySelect);
         fireEvent.click(
             await screen.findByText("Fast", { selector: "li" }),
@@ -1740,10 +1738,8 @@ describe("VolumeViewer", () => {
             );
         });
 
-        const methodSelect = screen.getByText(
-            "stride",
-            { selector: '[role="combobox"]' },
-        );
+        fireEvent.click(screen.getByRole("button", { name: "Data" }));
+        const methodSelect = screen.getByRole("combobox", { name: "3D downsampling method" });
 
         fireEvent.mouseDown(methodSelect);
 
