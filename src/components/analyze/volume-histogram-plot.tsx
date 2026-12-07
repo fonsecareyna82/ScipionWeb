@@ -63,7 +63,7 @@ export function VolumeHistogramPlot({
               : [],
           }}
           style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }}
-          config={{ displaylogo: false, responsive: false, displayModeBar: false }}
+          config={{ displaylogo: false, responsive: false }}
         />
       </Box>
       <Typography color="text.secondary" sx={{ fontSize: 13.5, mt: 1 }}>
