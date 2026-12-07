@@ -6319,7 +6319,6 @@ function AngularDistributionControls({
   let note: string | null = null;
   if (setsError) note = setsError;
   else if (error) note = error;
-  else if (sets && sets.length === 0) note = "No particles of this project are aligned to a map yet.";
   else if (loading) note = "Counting the particles of each direction…";
   else if (sourceKey && distribution) {
     const covered = distribution.regionCount - distribution.emptyRegionCount;
@@ -6418,7 +6417,6 @@ function ResolutionColorControls({
   };
   let note: string | null = null;
   if (outputsError) note = outputsError;
-  else if (outputs && outputs.length === 0) note = "There are no other maps in this project.";
   else if (outputs && !sourceKey) note = "Choose the local resolution map of this map.";
   else if (sourceKey && meshColored && !meshRange) note = "The chosen map has no resolution values on this surface.";
 
