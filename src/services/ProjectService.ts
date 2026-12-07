@@ -99,7 +99,7 @@ export type ProtocolViewerActionResponse = {
 // src/services/ProjectService.ts
 
 import { loadWorkflowPayload } from "@/api/projects";
-import type { AngularDistribution, AtomicModelForMap, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, AtomicModelAlone, AtomicModelForMap, OutputAtomicModel, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
 
 
 export type AuthenticatedRequestOptions = {
@@ -2650,6 +2650,8 @@ export interface ProjectService<
   fetchProjectProjectionAlignedSets?(projectId: Id): Promise<ProjectionAlignedSet[]>;
   fetchAngularDistribution?(projectId: Id, protocolId: Id, outputName: string, regions?: number): Promise<AngularDistribution>;
   fetchProjectAtomicModels?(projectId: Id): Promise<ProjectAtomicModel[]>;
+  fetchOutputAtomicModels?(projectId: Id, protocolId: Id, outputName: string): Promise<OutputAtomicModel[]>;
+  fetchAtomicModelAlone?(projectId: Id, protocolId: Id, outputName: string, itemId?: string | null): Promise<AtomicModelAlone>;
   fetchAtomicModelForVolume?(
     projectId: Id,
     protocolId: Id,

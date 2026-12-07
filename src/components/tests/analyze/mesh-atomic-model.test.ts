@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { buildAtomicModelObject, meshVoxelFrame } from "../../analyze/mesh-volume-view";
+import { buildAtomicModelObject, meshVoxelFrame } from "../../analyze/atomic-model-render";
 
 describe("atomic model in the 3D view", () => {
     // Three atoms of one chain and one of another, in voxels of a 100 voxel map shown as a 50 voxel mesh

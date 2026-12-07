@@ -838,6 +838,36 @@ describe("VolumeViewer", () => {
         expect(serviceMocks.getVolumeSurfaceMesh).toHaveBeenCalledTimes(surfaceCalls);
     });
 
+    it("opens in 3D with a model already drawn when it comes from the model", async () => {
+        serviceMocks.fetchProjectAtomicModels.mockResolvedValue([
+            { protocolId: "219", protocolLabel: "import model", outputName: "outputPdb", itemId: null, fileName: "5ni1.cif" },
+        ]);
+        serviceMocks.fetchAtomicModelForVolume.mockResolvedValue({
+            atomCount: 4579, modelCount: 1, chains: ["A"], positions: [1, 2, 3], elements: ["C"], chainIndex: [0],
+            residueNumbers: [1], residueNames: ["ALA"], atomNames: ["CA"], hetero: [0], bonds: [], bondsOmitted: false,
+            backbone: [], insideFraction: 1, samplingRate: 1, originShifts: [0, 0, 0], originStored: true,
+            mapDims: [100, 100, 100],
+        });
+        render(
+            <VolumeViewer
+                projectId={1}
+                protocolId={2}
+                outputName="volumeOutput"
+                pointerClass="SetOfVolumes"
+                initialAtomicModel={{ protocolId: "219", outputName: "outputPdb", itemId: null }}
+            />,
+        );
+
+        await waitFor(() => {
+            expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-atoms", "4579");
+        });
+        // See-through, so the atoms inside show
+        expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-opacity", "0.5");
+        expect(serviceMocks.fetchAtomicModelForVolume).toHaveBeenCalledWith(1, 2, "volumeOutput", 1, {
+            protocolId: "219", outputName: "outputPdb", itemId: null,
+        });
+    });
+
     it("draws an atomic model of the project over the map", async () => {
         serviceMocks.fetchProjectAtomicModels.mockResolvedValue([
             { protocolId: "7", protocolLabel: "import model", outputName: "outputPdb", itemId: null, fileName: "5ni1.cif" },

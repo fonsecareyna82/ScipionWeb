@@ -79,6 +79,8 @@ type VolumeViewerProps = {
   nextUnreviewedRequest?: number;
   hideMetadataAction?: boolean;
   active?: boolean;
+  // Open in 3D with this atomic model of the project already drawn over the map (and the map see-through)
+  initialAtomicModel?: { protocolId: string; outputName: string; itemId?: string | null } | null;
 };
 
 export type VolumeLite = {
@@ -329,6 +331,7 @@ export default function VolumeViewer({
   nextUnreviewedRequest = 0,
   hideMetadataAction = false,
   active = true,
+  initialAtomicModel = null,
 }: VolumeViewerProps) {
   const svc = useProjectService();
 
@@ -374,7 +377,7 @@ export default function VolumeViewer({
   const [histError, setHistError] = useState<string | null>(null);
   const [showHistogram, setShowHistogram] = useState(false);
 
-  const [viewMode, setViewMode] = useState<ViewMode>("slices");
+  const [viewMode, setViewMode] = useState<ViewMode>(initialAtomicModel ? "map3d" : "slices");
   const [rightTab, setRightTab] = useState<RightTab>("ctrl");
 
   const [sliceLayoutMode, setSliceLayoutMode] =
@@ -456,7 +459,7 @@ export default function VolumeViewer({
   const [method3d, setMethod3d] = useState<"none" | "binning" | "stride">("stride");
 
   const [surfaceCount, setSurfaceCount] = useState(3);
-  const [opacity3d, setOpacity3d] = useState(1);
+  const [opacity3d, setOpacity3d] = useState(initialAtomicModel ? 0.5 : 1);
   const [rayMode3d, setRayMode3d] = useState<VolumeRayMode>("dvr");
   const [meshStyle3d, setMeshStyle3d] = useState<MeshRenderStyle>(DEFAULT_MESH_RENDER_STYLE);
   // A reduced copy of the map, to follow the threshold and draw the inner
@@ -604,7 +607,7 @@ export default function VolumeViewer({
   // An atomic model of the project drawn over the surface
   const [atomicModels, setAtomicModels] = useState<ProjectAtomicModel[] | null>(null);
   const [atomicModelsError, setAtomicModelsError] = useState<string | null>(null);
-  const [atomicKey, setAtomicKey] = useState("");
+  const [atomicKey, setAtomicKey] = useState(() => (initialAtomicModel ? atomicModelKey({ ...initialAtomicModel }) : ""));
   const [atomicData, setAtomicData] = useState<AtomicModelForMap | null>(null);
   const [atomicLoading, setAtomicLoading] = useState(false);
   const [atomicError, setAtomicError] = useState<string | null>(null);
@@ -614,7 +617,7 @@ export default function VolumeViewer({
   });
 
   useEffect(() => {
-    if (!wantsAngularSets || atomicModels !== null) return;
+    if ((!wantsAngularSets && !atomicKey) || atomicModels !== null) return;
     if (typeof svc?.fetchProjectAtomicModels !== "function") {
       setAtomicModels([]);
       return;
@@ -634,7 +637,7 @@ export default function VolumeViewer({
     return () => {
       cancelled = true;
     };
-  }, [wantsAngularSets, atomicModels, svc, projectId]);
+  }, [wantsAngularSets, atomicKey, atomicModels, svc, projectId]);
 
   useEffect(() => {
     setAtomicData(null);
@@ -6170,7 +6173,7 @@ function SectionTitle({ title }: { title: string }) {
   );
 }
 
-function atomicModelKey(model: ProjectAtomicModel): string {
+function atomicModelKey(model: { protocolId: string; outputName: string; itemId?: string | null }): string {
   return `${model.protocolId}|${model.outputName}|${model.itemId ?? ""}`;
 }
 

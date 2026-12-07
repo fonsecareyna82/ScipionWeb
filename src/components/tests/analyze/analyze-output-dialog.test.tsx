@@ -65,6 +65,12 @@ vi.mock("../../analyze/volume-viewer", () => ({
     },
 }));
 
+vi.mock("../../analyze/atomic-model-viewer", () => ({
+    default: (props: Record<string, unknown>) => (
+        <div data-testid="mock-atomic-model-viewer" data-props={JSON.stringify(props)}>Mock AtomicModelViewer</div>
+    ),
+}));
+
 vi.mock("../../analyze/coords3d-viewer", () => ({
     default: (props: Record<string, unknown>) => {
         mocks.coords3dViewerSpy(props);
@@ -366,6 +372,16 @@ describe("AnalyzeOutputDialog", () => {
                 outputName: "outputA",
             }),
         );
+    });
+
+    it.each(["AtomStruct", "SetOfAtomStructs"])("renders the atomic model viewer for %s outputs", (className) => {
+        render(<AnalyzeOutputDialog {...makeProps({ outputRaw: { _class: className } })} />);
+
+        expect(JSON.parse(screen.getByTestId("mock-atomic-model-viewer").getAttribute("data-props")!)).toEqual({
+            projectId: 12,
+            protocolId: 34,
+            outputName: "outputA",
+        });
     });
 
     it("unwraps legacy single-key objects before resolving the viewer", () => {

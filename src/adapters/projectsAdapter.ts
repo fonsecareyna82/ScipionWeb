@@ -644,6 +644,10 @@ const defaultService: ProjectService = {
   fetchAngularDistribution: (projectId: Id, protocolId: Id, outputName: string, regions?: number) =>
     api.fetchAngularDistribution(toId(projectId), toId(protocolId), outputName, regions),
   fetchProjectAtomicModels: (projectId: Id) => api.fetchProjectAtomicModels(toId(projectId)),
+  fetchOutputAtomicModels: (projectId: Id, protocolId: Id, outputName: string) =>
+    api.fetchOutputAtomicModels(toId(projectId), toId(protocolId), outputName),
+  fetchAtomicModelAlone: (projectId: Id, protocolId: Id, outputName: string, itemId?: string | null) =>
+    api.fetchAtomicModelAlone(toId(projectId), toId(protocolId), outputName, itemId),
   fetchAtomicModelForVolume: (
     projectId: Id,
     protocolId: Id,

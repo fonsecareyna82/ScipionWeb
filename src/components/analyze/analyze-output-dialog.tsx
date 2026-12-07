@@ -42,6 +42,7 @@ import ExternalWindowPortal, {
 
 import { MetadataViewer } from "./metadata-viewer";
 import VolumeViewer from "./volume-viewer";
+import AtomicModelViewer from "./atomic-model-viewer";
 import { ImagePreviewDialog, type ImagePreviewSource } from "./image-preview-dialog";
 import Coords2dViewer, { type Coords2dDataSource } from "./coords2d-viewer";
 import IntegratedTomographyViewer from "./integrated-tomography-viewer";
@@ -76,6 +77,12 @@ function isVolumeKind(k?: string) {
   // 3D masks are volumes too, the tomography ones included, and so is a single subtomogram or average.
   return s === "volume" || s === "volumemask" || s === "setofvolumes" || s === "tomomask" || s === "setoftomomasks" ||
     s === "setofvolumemasks" || s === "subtomogram" || s === "averagesubtomogram";
+}
+
+// Atomic models (PDB/mmCIF files), one or a set of them
+function isAtomicModelKind(k?: string) {
+  const s = normalizedKind(k);
+  return s === "atomstruct" || s === "pdbfile" || s === "atomstructflex" || s === "setofatomstructs" || s === "setofpdbs";
 }
 
 // One 2D image (e.g. a 2D mask): shown in the image dialog, from its only slice
@@ -548,6 +555,10 @@ function AnalyzeOutputDialog({ open, onClose, projectId, protocolId, protocolLab
         protocolLabel={protocolLabel}
         outputName={outputName}
         pointerClass={pointerClass} />;
+    }
+
+    if (isAtomicModelKind(pointerClass)) {
+      return <AtomicModelViewer projectId={projectIdNum} protocolId={protocolIdNum} outputName={outputName} />;
     }
 
     if (isSetOfCTFKind(pointerClass)) {

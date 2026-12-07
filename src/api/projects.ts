@@ -3444,6 +3444,47 @@ export interface AtomicModelForMap {
   mapDims: [number, number, number];
 }
 
+/** One atomic model of an output (a single model, or one item of a set of models). */
+export interface OutputAtomicModel {
+  itemId: string | null;
+  fileName: string;
+  hasMap: boolean;
+}
+
+/** An atomic model on its own: atoms in Å, framed by its centre and radius, and the map it is associated with. */
+export type AtomicModelAlone = Omit<AtomicModelForMap, "insideFraction" | "originShifts" | "originStored" | "mapDims"> & {
+  center: [number, number, number];
+  radius: number;
+  itemId: string | null;
+  fileName: string;
+  map: { protocolId: string; outputName: string } | null;
+};
+
+export async function fetchOutputAtomicModels(projectId: Id, protocolId: Id, outputName: string): Promise<OutputAtomicModel[]> {
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}` +
+      `/outputs/${encodeURIComponent(outputName)}/atomic-models`,
+  );
+  if (!res.ok) throw await toApiError(res, "The atomic models could not be read");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.models) ? raw.models : [];
+}
+
+export async function fetchAtomicModelAlone(
+  projectId: Id,
+  protocolId: Id,
+  outputName: string,
+  itemId?: string | null,
+): Promise<AtomicModelAlone> {
+  const query = itemId ? `?itemId=${encodeURIComponent(itemId)}` : "";
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}` +
+      `/outputs/${encodeURIComponent(outputName)}/atomic-model${query}`,
+  );
+  if (!res.ok) throw await toApiError(res, "The atomic model could not be read");
+  return (await safeJson<AtomicModelAlone>(res)) as AtomicModelAlone;
+}
+
 export async function fetchProjectAtomicModels(projectId: Id): Promise<ProjectAtomicModel[]> {
   const res = await fetchWithAuth(`${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/atomic-models`);
   if (!res.ok) throw await toApiError(res, "The atomic models of the project could not be read");
