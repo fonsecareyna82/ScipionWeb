@@ -901,8 +901,12 @@ describe("VolumeViewer", () => {
         expect(screen.getByText(/Only 30% of the atoms fall inside the box of the map: the map has no origin stored/)).toBeInTheDocument();
 
         fireEvent.click(screen.getByRole("button", { name: "sticks" }));
-        fireEvent.click(screen.getByRole("button", { name: "element" }));
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Atomic model color" }));
+        fireEvent.click(await screen.findByText("Element", { selector: "li" }));
         expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-style", "sticks/element");
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Atomic model color" }));
+        fireEvent.click(await screen.findByText("B-factor", { selector: "li" }));
+        expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-style", "sticks/bfactor");
     });
 
     it("shows the angular distribution of the particles refined with the map", async () => {

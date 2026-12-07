@@ -6274,16 +6274,22 @@ function AtomicModelControls({
             helpKey="atomicColor3d"
             onHelp={onHelp}
             control={
-              <ToggleButtonGroup
+              <TextField
                 size="small"
-                exclusive
+                select
                 value={style.colorBy}
-                onChange={(_, value) => value && onStyleChange({ ...style, colorBy: value })}
+                onChange={(event) =>
+                  onStyleChange({ ...style, colorBy: event.target.value as "chain" | "element" | "bfactor" })
+                }
+                SelectProps={{
+                  MenuProps: { disablePortal: true },
+                  SelectDisplayProps: { "aria-label": "Atomic model color" } as React.HTMLAttributes<HTMLDivElement>,
+                }}
               >
-                <ToggleButton value="chain">chain</ToggleButton>
-                <ToggleButton value="element">element</ToggleButton>
-                <ToggleButton value="bfactor">b-factor</ToggleButton>
-              </ToggleButtonGroup>
+                <MenuItem value="chain">Chain</MenuItem>
+                <MenuItem value="element">Element</MenuItem>
+                <MenuItem value="bfactor">B-factor</MenuItem>
+              </TextField>
             }
           />
           {style.colorBy === "bfactor" && <AtomicBFactorLegend model={data} />}
