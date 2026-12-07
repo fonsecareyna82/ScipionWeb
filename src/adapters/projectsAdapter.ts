@@ -639,6 +639,8 @@ const defaultService: ProjectService = {
       opts,
     ),
 
+  fetchProjectVolumeOutputs: (projectId: Id) => api.fetchProjectVolumeOutputs(toId(projectId)),
+
   getVolumeSurfaceMesh(
     projectId,
     protocolId,

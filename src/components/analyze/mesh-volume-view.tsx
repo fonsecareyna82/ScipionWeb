@@ -46,7 +46,8 @@ export type MeshSurfaceArrays = {
     indices: ArrayLike<number>;
 };
 
-export type MeshColorMode = "solid" | "density" | "components" | "radial" | "height";
+// localResolution: by the value of another map at each vertex (mesh.colorValues), e.g. a local resolution map
+export type MeshColorMode = "solid" | "density" | "components" | "radial" | "height" | "localResolution";
 
 // Length of one mesh unit (the API scales the mesh to a unit size) for the legend.
 export type MeshLengthScale = {
@@ -59,13 +60,19 @@ type MeshColorLegend = {
     min: number;
     max: number;
     gradient: string;
+    unit?: string;
 };
+
+// Best resolution (fewest Å) in blue, worst in red, as local resolution maps are usually shown
+const RESOLUTION_COLORMAP = "turbo";
 
 export type MeshVolumeViewProps = {
     mesh: VolumeSurfaceMesh;
     opacity?: number;
     colormap?: string;
     colorMode?: MeshColorMode;
+    // The limits of the colors in localResolution mode; the mesh's own range when not given
+    colorValueRange?: [number, number] | null;
     autoRotate?: boolean;
     displayMode?: "surface" | "mesh";
     autoRotateSpeed?: number;
@@ -204,6 +211,46 @@ function buildDensityVertexColors(
     return colors;
 }
 
+function buildResolutionVertexColors(
+    mesh: VolumeSurfaceMesh,
+    valueRange: [number, number] | null | undefined,
+): { colors: Float32Array; min: number; max: number } | null {
+    const vertexCount = Math.floor(mesh.vertices.length / 3);
+    const values = mesh.colorValues;
+    const range = valueRange ?? mesh.colorRange ?? null;
+
+    if (!values || values.length < vertexCount || vertexCount === 0 || !range) {
+        return null;
+    }
+
+    const [min, max] = range;
+    const span = max > min ? max - min : 1;
+    const stops = colormapStops(RESOLUTION_COLORMAP);
+    const colors = new Float32Array(vertexCount * 3);
+    const colorA = new THREE.Color();
+    const colorB = new THREE.Color();
+
+    for (let i = 0; i < vertexCount; i++) {
+        const raw = values[i];
+        const offset = i * 3;
+
+        // 0 or less: no estimate there (outside the map's mask)
+        if (!Number.isFinite(raw) || raw <= 0) {
+            colors[offset] = 0.6;
+            colors[offset + 1] = 0.6;
+            colors[offset + 2] = 0.6;
+            continue;
+        }
+
+        sampleColormap(stops, Math.max(0, Math.min(1, (raw - min) / span)), colorA, colorB);
+        colors[offset] = colorA.r;
+        colors[offset + 1] = colorA.g;
+        colors[offset + 2] = colorA.b;
+    }
+
+    return { colors, min, max };
+}
+
 function buildComponentVertexColors(
     mesh: VolumeSurfaceMesh,
 ): Float32Array | null {
@@ -326,11 +373,16 @@ function applyMeshVertexColors(
     mesh: VolumeSurfaceMesh,
     colorMode: MeshColorMode,
     colormap: string,
+    colorValueRange?: [number, number] | null,
 ): { usesVertexColors: boolean; range: [number, number] | null } {
     let colors: Float32Array | null = null;
     let range: [number, number] | null = null;
 
-    if (colorMode === "density") {
+    if (colorMode === "localResolution") {
+        const resolution = buildResolutionVertexColors(mesh, colorValueRange);
+        colors = resolution?.colors ?? null;
+        range = resolution ? [resolution.min, resolution.max] : null;
+    } else if (colorMode === "density") {
         colors = buildDensityVertexColors(mesh, colormap);
     } else if (colorMode === "components") {
         colors = buildComponentVertexColors(mesh);
@@ -359,6 +411,15 @@ function meshColorLegend(
     range: [number, number] | null,
     lengthScale: MeshLengthScale | undefined,
 ): MeshColorLegend | null {
+    if (range && colorMode === "localResolution") {
+        return {
+            label: "Local resolution",
+            min: range[0],
+            max: range[1],
+            gradient: colormapCssGradient(RESOLUTION_COLORMAP),
+            unit: "Å",
+        };
+    }
     if (!range || (colorMode !== "radial" && colorMode !== "height")) return null;
     const unitLength = lengthScale?.unitLength;
     const factor = unitLength && Number.isFinite(unitLength) ? unitLength : 1;
@@ -624,7 +685,7 @@ function buildSurfaceGeometry(source: MeshSurfaceArrays): THREE.BufferGeometry {
 
 function asColorSource(source: MeshSurfaceArrays, mesh: VolumeSurfaceMesh): VolumeSurfaceMesh {
     // A browser surface has no density values; it keeps the rest of the mesh.
-    return source === mesh ? mesh : { ...mesh, ...source, values: undefined } as VolumeSurfaceMesh;
+    return source === mesh ? mesh : { ...mesh, ...source, values: undefined, colorValues: undefined } as VolumeSurfaceMesh;
 }
 
 export default function MeshVolumeView({
@@ -633,6 +694,7 @@ export default function MeshVolumeView({
     displayMode = "surface",
     colormap = "gray",
     colorMode = "solid",
+    colorValueRange = null,
     autoRotate = false,
     autoRotateSpeed = 3.8,
     resetViewKey = 0,
@@ -680,6 +742,8 @@ export default function MeshVolumeView({
     colorModeRef.current = colorMode;
     const colormapRef = useRef(colormap);
     colormapRef.current = colormap;
+    const colorValueRangeRef = useRef(colorValueRange);
+    colorValueRangeRef.current = colorValueRange;
     const innerMeshRef = useRef(innerMesh);
     innerMeshRef.current = innerMesh;
     const innerColorRef = useRef(innerColor);
@@ -731,6 +795,7 @@ export default function MeshVolumeView({
             asColorSource(displayedRef.current, meshRef.current),
             colorMode,
             colormap,
+            colorValueRange,
         );
 
         material.vertexColors = usesVertexColors;
@@ -744,7 +809,7 @@ export default function MeshVolumeView({
         setColorRange(range);
         material.needsUpdate = true;
         applyRenderStyleRef.current();
-    }, [colorMode, colormap, renderStyle.surfaceColor]);
+    }, [colorMode, colormap, colorValueRange, renderStyle.surfaceColor]);
 
     useEffect(() => {
         applyGeometryRef.current();
@@ -876,6 +941,7 @@ export default function MeshVolumeView({
                 asColorSource(displayedRef.current, mesh),
                 colorModeRef.current,
                 colormapRef.current,
+                colorValueRangeRef.current,
             );
             setColorRange(initialColorRange);
 
@@ -1228,6 +1294,7 @@ export default function MeshVolumeView({
                     asColorSource(source, meshRef.current),
                     colorModeRef.current,
                     colormapRef.current,
+                    colorValueRangeRef.current,
                 );
                 const previous = surface.geometry;
                 surface.geometry = next;
@@ -1535,7 +1602,7 @@ export default function MeshVolumeView({
     }, [cameraCommand]);
 
     const legend = meshColorLegend(colorMode, colormap, colorRange, lengthScale);
-    const legendUnit = lengthScale?.unitLength ? lengthScale.unit : "";
+    const legendUnit = legend?.unit ?? (lengthScale?.unitLength ? lengthScale.unit : "");
     const legendText = MESH_BACKGROUNDS[renderStyle.background].legendText;
 
     return (

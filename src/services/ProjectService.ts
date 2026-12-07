@@ -99,7 +99,7 @@ export type ProtocolViewerActionResponse = {
 // src/services/ProjectService.ts
 
 import { loadWorkflowPayload } from "@/api/projects";
-import type { UploadedFile, UploadOptions } from "@/api/projects";
+import type { ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
 
 
 export type AuthenticatedRequestOptions = {
@@ -908,6 +908,10 @@ export interface VolumeSurfaceMesh {
   normals: ArrayLike<number>;
   indices: ArrayLike<number>;
   values?: ArrayLike<number>;
+  // With colorBy: the other map's value at each vertex and the range of its valid (positive) values
+  colorValues?: ArrayLike<number>;
+  colorRange?: [number, number] | null;
+  colorSource?: VolumeSurfaceColorSource;
   center?: number[];
   scale?: number;
   maxDim?: number;
@@ -923,6 +927,7 @@ export interface VolumeSurfaceMeshOptions {
   maxTriangles?: number;
   minComponentTriangles?: number;
   smoothingIterations?: number;
+  colorBy?: VolumeSurfaceColorSource;
   signal?: AbortSignal;
 }
 
@@ -2639,6 +2644,9 @@ export interface ProjectService<
     volumeId: string | number,
     opts?: VolumeSurfaceMeshOptions,
   ): Promise<VolumeSurfaceMesh>;
+
+  /** The maps of the project, e.g. to color a surface by a local resolution map. */
+  fetchProjectVolumeOutputs?(projectId: Id): Promise<ProjectVolumeOutput[]>;
 
   getVolumeData3d(
     projectId: Id,

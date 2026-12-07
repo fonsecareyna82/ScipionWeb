@@ -50,6 +50,7 @@ import {
   touchCachedEntry,
 } from "./lru-object-cache";
 import type { VolumeSurfaceMesh } from "@/services/ProjectService";
+import type { ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import {
@@ -100,7 +101,10 @@ type Interp2d = "nearest" | "linear" | "high";
 type RenderMode3d = "volume" | "surface" | "mesh";
 // Largest side of the reduced map used for the surfaces computed in the browser.
 const LIVE_SURFACE_MAX_DIM = 128;
-type MeshColorMode3d = "solid" | "density" | "components" | "radial" | "height";
+type MeshColorMode3d = "solid" | "density" | "components" | "radial" | "height" | "localResolution";
+
+// The output most likely to be a local resolution map, proposed when coloring by one
+const RESOLUTION_MAP_NAME = /resol|locres|local.?res|resmap|monores|deepres|blocres/i;
 type SliceLayoutMode = "single" | "triple";
 type OrthoAxis = VolumeAxis;
 type OrthoPosition = Partial<Record<"x" | "y" | "z", number>>;
@@ -202,7 +206,11 @@ const HELP_TEXT: Record<string, string> = {
   method3d:
     "Downsampling method for interactive 3D rendering. Stride is the fastest option. None preserves the original grid only when the volume is already within the safe interactive limit.",
   colorMode3d:
-    "Solid uses one surface color. Density colors the surface from its local intensity values. Regions assigns a different color to each disconnected geometric region. Radial colors the surface by its distance from the center and Height by its position from bottom to top (surface and mesh only).",
+    "Solid uses one surface color. Density colors the surface from its local intensity values. Regions assigns a different color to each disconnected geometric region. Radial colors the surface by its distance from the center and Height by its position from bottom to top. Local resolution colors it by a local resolution map of the project: blue where the resolution is best, red where it is worst (these three for the surface and mesh only).",
+  resolutionMap3d:
+    "The map whose value colors each point of the surface, usually the local resolution map of this map. It must have the same box. Gray points have no estimate there (outside its mask).",
+  resolutionRange3d:
+    "The resolutions (Å) of the first and last color. Narrow it to see the differences where the resolution is best.",
   lighting3d:
     "Default: a key light with soft shadows. Full: brighter, with stronger ambient occlusion and highlights. Soft: mostly ambient light, shows the cavities. Flat: no shading, best with silhouettes.",
   outline3d:
@@ -471,9 +479,56 @@ export default function VolumeViewer({
     useState<RenderMode3d>("surface");
 
   const usesSurfaceMesh3d = renderMode3d === "surface" || renderMode3d === "mesh";
-  // Radial and height colorings exist only for the surface; elsewhere it is solid.
+  // Radial, height and local resolution colorings exist only for the surface; elsewhere it is solid.
   const volumeColorMode3d: VolumeColorMode =
-    colorMode3d === "radial" || colorMode3d === "height" ? "solid" : colorMode3d;
+    colorMode3d === "radial" || colorMode3d === "height" || colorMode3d === "localResolution" ? "solid" : colorMode3d;
+
+  // Coloring the surface by another map of the project (a local resolution map)
+  const coloringByResolution = usesSurfaceMesh3d && colorMode3d === "localResolution";
+  const [resolutionOutputs, setResolutionOutputs] = useState<ProjectVolumeOutput[] | null>(null);
+  const [resolutionOutputsError, setResolutionOutputsError] = useState<string | null>(null);
+  const [resolutionSourceKey, setResolutionSourceKey] = useState("");
+  const [resolutionLimits, setResolutionLimits] = useState<[number, number] | null>(null);
+  const resolutionColorBy = useMemo<VolumeSurfaceColorSource | undefined>(() => {
+    if (!coloringByResolution || !resolutionSourceKey) return undefined;
+    const separator = resolutionSourceKey.indexOf("|");
+    return {
+      protocolId: resolutionSourceKey.slice(0, separator),
+      outputName: resolutionSourceKey.slice(separator + 1),
+      volumeId: "0",
+    };
+  }, [coloringByResolution, resolutionSourceKey]);
+  const colorByKey = resolutionColorBy ? `${resolutionColorBy.protocolId}|${resolutionColorBy.outputName}` : "";
+
+  useEffect(() => {
+    if (!coloringByResolution || resolutionOutputs !== null) return;
+    if (typeof svc?.fetchProjectVolumeOutputs !== "function") {
+      setResolutionOutputs([]);
+      return;
+    }
+    let cancelled = false;
+    svc.fetchProjectVolumeOutputs(projectId)
+      .then((outputs) => {
+        if (cancelled) return;
+        const candidates = outputs.filter(
+          (item) => !(String(item.protocolId) === String(protocolId) && item.outputName === outputName),
+        );
+        setResolutionOutputs(candidates);
+        setResolutionOutputsError(null);
+        const suggested = candidates.find((item) => RESOLUTION_MAP_NAME.test(`${item.outputName} ${item.protocolLabel}`));
+        if (suggested) {
+          setResolutionSourceKey((current) => current || `${suggested.protocolId}|${suggested.outputName}`);
+        }
+      })
+      .catch((error: any) => {
+        if (cancelled) return;
+        setResolutionOutputs([]);
+        setResolutionOutputsError(error?.message || "The maps of the project could not be read");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [coloringByResolution, resolutionOutputs, svc, projectId, protocolId, outputName]);
   const needsHistogram =
     active &&
     selectedId != null &&
@@ -1272,8 +1327,8 @@ export default function VolumeViewer({
 
   const buildSurfaceDataKey = useCallback((level: number | null, dust: number, smoothing: number) => {
     const normalizedLevel = level != null && Number.isFinite(level) ? level : "auto";
-    return [String(selectedId), maxDim3d, method3d, normalizedLevel, dust, smoothing].join("|");
-  }, [selectedId, maxDim3d, method3d]);
+    return [String(selectedId), maxDim3d, method3d, normalizedLevel, dust, smoothing, colorByKey].join("|");
+  }, [selectedId, maxDim3d, method3d, colorByKey]);
 
   const cancelSurfaceRefresh = useCallback(() => {
     surfaceRequestSeqRef.current += 1;
@@ -1367,6 +1422,7 @@ export default function VolumeViewer({
             maxTriangles: SURFACE_MAX_TRIANGLES,
             minComponentTriangles: effectiveSurfaceDust,
             smoothingIterations: effectiveSurfaceSmoothing,
+            colorBy: resolutionColorBy,
             signal: controller.signal,
           },
         );
@@ -1454,9 +1510,20 @@ export default function VolumeViewer({
       buildSurfaceDataKey,
       surfaceLevelRange,
       surfaceDust3d,
-      surfaceSmoothing3d
+      surfaceSmoothing3d,
+      resolutionColorBy,
     ],
   );
+
+  // A new map to color by (or none) needs the surface again, with its values
+  const lastColorByKeyRef = useRef(colorByKey);
+  useEffect(() => {
+    if (lastColorByKeyRef.current === colorByKey) return;
+    lastColorByKeyRef.current = colorByKey;
+    setResolutionLimits(null);
+    if (!active || viewMode !== "map3d" || !usesSurfaceMesh3d || !surfaceMesh) return;
+    void reloadSurfaceMesh(surfaceLevel3d, { silent: true });
+  }, [colorByKey, active, viewMode, usesSurfaceMesh3d, surfaceMesh, surfaceLevel3d, reloadSurfaceMesh]);
 
   const fetchVolumeData = useCallback(async () => {
     if (!active || selectedId == null) return null;
@@ -2610,6 +2677,7 @@ export default function VolumeViewer({
                   opacity={opacity3d}
                   colormap={colormap3d}
                   colorMode={colorMode3d}
+                  colorValueRange={coloringByResolution ? resolutionLimits : null}
                   renderStyle={meshStyle3d}
                   lengthScale={meshLengthScale}
                   previewMesh={surfacePreviewLevel != null ? liveSurfaces.preview : null}
@@ -3259,9 +3327,23 @@ export default function VolumeViewer({
                                 <MenuItem value="components">Regions</MenuItem>
                                 {usesSurfaceMesh3d && <MenuItem value="radial">Radial</MenuItem>}
                                 {usesSurfaceMesh3d && <MenuItem value="height">Height</MenuItem>}
+                                {usesSurfaceMesh3d && <MenuItem value="localResolution">Local resolution</MenuItem>}
                               </TextField>
                             }
                           />
+                          {coloringByResolution && (
+                            <ResolutionColorControls
+                              outputs={resolutionOutputs}
+                              outputsError={resolutionOutputsError}
+                              sourceKey={resolutionSourceKey}
+                              onSourceChange={setResolutionSourceKey}
+                              meshRange={surfaceMesh?.colorRange ?? null}
+                              meshColored={!!surfaceMesh?.colorValues}
+                              limits={resolutionLimits}
+                              onLimitsChange={setResolutionLimits}
+                              onHelp={openHelp}
+                            />
+                          )}
                           <ParamRow
                             label="Colormap"
                             helpKey="colormap3d"
@@ -3271,7 +3353,7 @@ export default function VolumeViewer({
                                 size="small"
                                 select
                                 value={colormap3d}
-                                disabled={colorMode3d === "components"}
+                                disabled={colorMode3d === "components" || coloringByResolution}
                                 onChange={(e) => setColormap3d(e.target.value)}
                                 SelectProps={{ MenuProps: { disablePortal: true } }}
                               >
@@ -5915,6 +5997,110 @@ function SectionTitle({ title }: { title: string }) {
     >
       {title}
     </Typography>
+  );
+}
+
+// Which map colors the surface by local resolution, and the resolutions of the first and last color
+function ResolutionColorControls({
+  outputs,
+  outputsError,
+  sourceKey,
+  onSourceChange,
+  meshRange,
+  meshColored,
+  limits,
+  onLimitsChange,
+  onHelp,
+}: {
+  outputs: ProjectVolumeOutput[] | null;
+  outputsError: string | null;
+  sourceKey: string;
+  onSourceChange: (key: string) => void;
+  meshRange: [number, number] | null;
+  meshColored: boolean;
+  limits: [number, number] | null;
+  onLimitsChange: (limits: [number, number] | null) => void;
+  onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
+}) {
+  const shown = limits ?? meshRange;
+  const setLimit = (index: 0 | 1, text: string) => {
+    const value = Number(text);
+    const base = limits ?? meshRange;
+    if (!base || !Number.isFinite(value) || value <= 0) return;
+    const next: [number, number] = [base[0], base[1]];
+    next[index] = value;
+    onLimitsChange(next);
+  };
+  let note: string | null = null;
+  if (outputsError) note = outputsError;
+  else if (outputs && outputs.length === 0) note = "There are no other maps in this project.";
+  else if (outputs && !sourceKey) note = "Choose the local resolution map of this map.";
+  else if (sourceKey && meshColored && !meshRange) note = "The chosen map has no resolution values on this surface.";
+
+  return (
+    <>
+      <ParamRow
+        label="Resolution map"
+        helpKey="resolutionMap3d"
+        onHelp={onHelp}
+        control={
+          <TextField
+            size="small"
+            select
+            value={sourceKey}
+            disabled={!outputs || outputs.length === 0}
+            onChange={(event) => onSourceChange(event.target.value)}
+            SelectProps={{
+              displayEmpty: true,
+              MenuProps: { disablePortal: true },
+              SelectDisplayProps: { "aria-label": "Resolution map" } as React.HTMLAttributes<HTMLDivElement>,
+            }}
+          >
+            <MenuItem value="" disabled>{outputs ? "Choose a map" : "Loading…"}</MenuItem>
+            {(outputs ?? []).map((item) => (
+              <MenuItem key={`${item.protocolId}|${item.outputName}`} value={`${item.protocolId}|${item.outputName}`}>
+                {`${item.protocolLabel} (#${item.protocolId}) · ${item.outputName}`}
+              </MenuItem>
+            ))}
+          </TextField>
+        }
+      />
+      {shown && (
+        <ParamRow
+          label="Range (Å)"
+          helpKey="resolutionRange3d"
+          onHelp={onHelp}
+          control={
+            <Box sx={{ display: "flex", gap: 1, alignItems: "center" }}>
+              <TextField
+                size="small"
+                type="number"
+                value={Number(shown[0].toFixed(2))}
+                onChange={(event) => setLimit(0, event.target.value)}
+                inputProps={{ step: 0.1, min: 0, "aria-label": "Best resolution color (Å)" }}
+              />
+              <TextField
+                size="small"
+                type="number"
+                value={Number(shown[1].toFixed(2))}
+                onChange={(event) => setLimit(1, event.target.value)}
+                inputProps={{ step: 0.1, min: 0, "aria-label": "Worst resolution color (Å)" }}
+              />
+            </Box>
+          }
+        />
+      )}
+      {limits && (
+        <Button size="small" onClick={() => onLimitsChange(null)} sx={{ alignSelf: "flex-start", fontSize: 13.5 }}>
+          Full range of the map
+        </Button>
+      )}
+      {note && (
+        <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
+          {note}
+        </Typography>
+      )}
+    </>
   );
 }
 

@@ -3335,12 +3335,38 @@ export interface VolumeSurfaceMesh {
   normals: ArrayLike<number>;
   indices: ArrayLike<number>;
   values?: ArrayLike<number>;
+  // With colorBy: the other map's value at each vertex and the range of its valid (positive) values
+  colorValues?: ArrayLike<number>;
+  colorRange?: [number, number] | null;
+  colorSource?: VolumeSurfaceColorSource;
   center?: number[];
   scale?: number;
   maxDim?: number;
   method?: VolumeSurfaceMethod;
   volumeId?: string;
   outputName?: string;
+}
+
+/** A map of the project used to color a surface, e.g. a local resolution map. */
+export interface VolumeSurfaceColorSource {
+  protocolId: string;
+  outputName: string;
+  volumeId: string;
+}
+
+/** An output of the project that is a map or a set of maps. */
+export interface ProjectVolumeOutput {
+  protocolId: string;
+  protocolLabel: string;
+  outputName: string;
+  className: string;
+}
+
+export async function fetchProjectVolumeOutputs(projectId: Id): Promise<ProjectVolumeOutput[]> {
+  const res = await fetchWithAuth(`${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/volume-outputs`);
+  if (!res.ok) throw await toApiError(res, "The maps of the project could not be read");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.outputs) ? raw.outputs : [];
 }
 
 export async function getVolumeSurfaceMesh(
@@ -3355,6 +3381,7 @@ export async function getVolumeSurfaceMesh(
     maxTriangles?: number;
     minComponentTriangles?: number;
     smoothingIterations?: number;
+    colorBy?: VolumeSurfaceColorSource;
     signal?: AbortSignal;
   } = {},
 ): Promise<VolumeSurfaceMesh> {
@@ -3394,6 +3421,12 @@ export async function getVolumeSurfaceMesh(
       "smoothingIterations",
       String(opts.smoothingIterations),
     );
+  }
+
+  if (opts.colorBy) {
+    params.set("colorProtocolId", String(opts.colorBy.protocolId));
+    params.set("colorOutputName", opts.colorBy.outputName);
+    params.set("colorVolumeId", String(opts.colorBy.volumeId));
   }
 
   params.set("format", "binary");

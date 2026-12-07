@@ -9,6 +9,7 @@ const serviceMocks = vi.hoisted(() => ({
     fetchVolumeSlicesBatch: vi.fn(),
     getVolumeSurfaceMesh: vi.fn(),
     getVolumeData3d: vi.fn(),
+    fetchProjectVolumeOutputs: vi.fn(),
 }));
 
 beforeAll(() => {
@@ -825,6 +826,38 @@ describe("VolumeViewer", () => {
         });
         expect(view).toHaveAttribute("data-color-mode", "radial");
         expect(serviceMocks.getVolumeSurfaceMesh).toHaveBeenCalledTimes(surfaceCalls);
+    });
+
+    it("colors the surface by the local resolution map of the project", async () => {
+        serviceMocks.fetchProjectVolumeOutputs.mockResolvedValue([
+            { protocolId: "2", protocolLabel: "this map", outputName: "volumeOutput", className: "SetOfVolumes" },
+            { protocolId: "9", protocolLabel: "import volumes", outputName: "outputVolume", className: "Volume" },
+            { protocolId: "12", protocolLabel: "local resolution", outputName: "resolution_Volume", className: "Volume" },
+        ]);
+        renderViewer();
+
+        expect(await screen.findByText("Vol A")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
+        expect(await screen.findByTestId("mock-mesh-volume")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Surface coloring" }));
+        fireEvent.click(await screen.findByText("Local resolution", { selector: "li" }));
+
+        // The map named as a resolution map is proposed, and the surface comes again with its values
+        await waitFor(() => {
+            expect(serviceMocks.getVolumeSurfaceMesh).toHaveBeenLastCalledWith(
+                1, 2, "volumeOutput", 1,
+                expect.objectContaining({
+                    colorBy: { protocolId: "12", outputName: "resolution_Volume", volumeId: "0" },
+                }),
+            );
+        });
+        expect(serviceMocks.fetchProjectVolumeOutputs).toHaveBeenCalledWith(1);
+        expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-color-mode", "localResolution");
+        // The map shown is not offered to color itself
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Resolution map" }));
+        expect(await screen.findByText("import volumes (#9) · outputVolume", { selector: "li" })).toBeInTheDocument();
+        expect(screen.queryByText("this map (#2) · volumeOutput", { selector: "li" })).not.toBeInTheDocument();
     });
 
     it("follows the contour slider with a surface computed in the browser", async () => {
