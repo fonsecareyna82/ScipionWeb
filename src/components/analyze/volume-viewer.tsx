@@ -204,98 +204,267 @@ const CAMERA_PRESET_LABELS: Array<{ value: VolumeCameraPreset; label: string }> 
   { value: "bottom", label: "Bottom (−Y)" },
 ];
 
-const HELP_TEXT: Record<string, string> = {
-  maxDim3d:
-    "3D rendering quality. Higher quality uses more data and may take longer to load.",
-  method3d:
-    "Downsampling method for interactive 3D rendering. Stride is the fastest option. None preserves the original grid only when the volume is already within the safe interactive limit.",
-  colorMode3d:
-    "Solid uses one surface color. Density colors the surface from its local intensity values. Regions assigns a different color to each disconnected geometric region. Radial colors the surface by its distance from the center and Height by its position from bottom to top. Local resolution colors it by a local resolution map of the project: blue where the resolution is best, red where it is worst (these three for the surface and mesh only).",
-  resolutionMap3d:
-    "The map whose value colors each point of the surface, usually the local resolution map of this map. It must have the same box. Gray points have no estimate there (outside its mask).",
-  angularDistribution3d:
-    "Spikes around the map show from which directions the particles of a refinement were seen: the longer and redder, the more particles. Directions without spikes were never seen; a map refined from few directions is stretched along the missing ones.",
-  atomicModel3d:
-    "An atomic model of the project drawn over the map, placed with the map's origin as when both are opened together. Lower the opacity of the map to see the atoms inside it.",
-  atomicRepresentation3d:
-    "Backbone draws a tube through the chain of each molecule. Sticks draws every bond (large models are drawn as backbone).",
-  atomicColor3d:
-    "Chain gives each chain its own color. Element colors each atom by its element: carbon gray, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange. B-factor colors each atom by how much it moves, as written in the file: blue the most ordered, red the most flexible. The colors span 96% of the atoms; the few beyond take the end colors.",
-  angularSpikeLength3d:
-    "The length of the longest spike, as a fraction of the box radius.",
-  resolutionRange3d:
-    "The resolutions (Å) of the first and last color. Narrow it to see the differences where the resolution is best.",
-  lighting3d:
-    "Default: a key light with soft shadows. Full: brighter, with stronger ambient occlusion and highlights. Soft: mostly ambient light, shows the cavities. Flat: no shading, best with silhouettes.",
-  outline3d:
-    "Draws a line where the surface hides what is behind it, as molecular viewers do.",
-  background3d:
-    "Background of the 3D view.",
-  depthCue3d:
-    "Fades the farther parts of the surface into the background to show depth.",
-  projection3d:
-    "Perspective makes nearer parts larger. Orthographic keeps sizes, which is better to compare distances.",
-  rayMode3d:
-    "Blend adds up the densities along each ray. MIP shows the brightest density along each ray (good for tomograms and weak features). Iso draws a lit surface where the density first exceeds the lower end of the density window.",
-  innerSurface3d:
-    "Shows a second surface at a higher level, opaque, inside the main one; lower the opacity of the main surface to see it. Computed in the browser from a reduced copy of the map.",
-  caps3d:
-    "Closes the surface where the clipping planes cut it, so the section of the map shows solid.",
-  surfaceColor3d:
-    "Color of the surface in Solid mode. Reset uses the tint of the colormap.",
-  colormap3d:
-    "Colormap used by Solid and Density modes. Components generates its own colors.",
-  opacity3d:
-    "Opacity of the volume along the ray. Higher values make the map more solid.",
-  thrMode:
-    "Threshold mode. Percentile uses histogram percentiles; Absolute uses real intensity values.",
-  thrPct:
-    "Percentile threshold range (0–100). The map is rendered between these percentiles.",
-  thrAbs:
-    "Absolute intensity threshold range. Voxels outside this range are suppressed.",
-  surfaceCount:
-    "Number of isosurfaces in Plotly fallback. Does not affect GPU raycasting.",
-  sliceColorOverlay:
-    "Overlay the raw slice with the same volumetric color modes used by the 3D viewer.",
-  volumeWindow3d:
-    "Percentile window used by GPU volume rendering. Narrower high-percentile windows emphasize stronger densities.",
-  isoRenderMode3d:
-    "Volume renders the density field by GPU raycasting. Surface shows a shaded marching-cubes contour, while Mesh shows the same geometry as a wireframe.",
-  axis: "Slice axis. Z/Y/X correspond to the 3D volume axes.",
-  sliceLayout:
-    "Single shows one slice view at a time. Triple shows synchronized orthogonal Z/Y/X views at once.",
-  sliceIndex: "Slice index along the selected axis.",
-  sliceIndexZ: "Z slice index (XY plane).",
-  sliceIndexY: "Y slice index (XZ plane).",
-  sliceIndexX: "X slice index (YZ plane).",
-  colormap2d: "Colormap used for 2D slice rendering.",
-  histogram: "Shows the intensity distribution of the selected volume.",
-  interp2d:
-    "Interpolation when zooming slices. Nearest for pixel look, Linear for smooth, High for best smoothing.",
-  sharpen2d:
-    "Applies a light 3×3 sharpening filter to the current slice (frontend only).",
-  brightness2d:
-    "Adjust brightness for slice display only (percentage around 100% neutral). Does not refetch the slice.",
-  contrast2d:
-    "Adjust contrast for slice display only (percentage around 100% neutral). Does not refetch the slice.",
-  pan2d:
-    "Pan single-view slices with Ctrl+drag or middle mouse. Reset with Fit.",
-  zoom2d:
-    "Mouse wheel zooms single-view slices. Double-click fits and resets pan.",
-  surfaceLevel3d:
-    "Contour level used to generate the cryo-EM map surface. Lower values reveal more density, while higher values retain only stronger density. Changing it does not modify the original map.",
-  hideDust3d:
-    "Removes small disconnected surface fragments. Standard is a good default for cryo-EM maps; turn it off when small isolated densities are scientifically relevant.",
-  surfaceSmoothing3d:
-    "Smooths the displayed surface while preserving its overall volume. It does not modify the original cryo-EM map.",
-  cameraPreset3d:
-    "Snap the camera to a principal volume axis without reloading or modifying the data.",
-  clipping3d:
-    "Restrict rendering to an X/Y/Z subvolume. Everything outside the bounds is discarded completely, and GPU raycasting skips that space for faster interaction.",
-  slicePlanes3d:
-    "Show density images on the two clipping faces of each enabled axis. Move the clipping limits to choose the cuts.",
-  slicePlaneOpacity3d:
-    "Opacity of the density images on the clipping faces. These faces follow the clipping limits, independently of the orthogonal views.",
+// What each option of the viewer does: a short text, then one line per choice when there are choices
+type HelpEntry = { title: string; text?: string; options?: Array<[string, string]>; note?: string };
+
+const HELP_TEXT: Record<string, HelpEntry> = {
+  maxDim3d: {
+    title: "Quality",
+    text: "How much of the map is loaded for the 3D view. Higher quality looks finer but takes longer to load.",
+    options: [
+      ["Fast", "up to 128 voxels per side."],
+      ["Balanced", "up to 256 voxels per side."],
+      ["High", "up to 384 voxels per side."],
+      ["Maximum", "up to 512 voxels per side."],
+    ],
+  },
+  method3d: {
+    title: "Method",
+    text: "How the map is reduced for the 3D view.",
+    options: [
+      ["binning", "averages neighbouring voxels: smoother."],
+      ["stride", "keeps one voxel of every few: the fastest."],
+      ["none", "the original grid, only when the map is already small enough."],
+    ],
+  },
+  colorMode3d: {
+    title: "Coloring",
+    options: [
+      ["Solid", "one color for the whole surface."],
+      ["Density", "colored by the map value at each point."],
+      ["Regions", "each separate piece gets its own color."],
+      ["Radial", "colored by the distance from the centre."],
+      ["Height", "colored from bottom to top."],
+      ["Local resolution", "colored by a local resolution map of the project: blue where it is best, red where it is worst."],
+    ],
+    note: "Radial, Height and Local resolution are for the surface and mesh only.",
+  },
+  resolutionMap3d: {
+    title: "Resolution map",
+    text: "The map whose values color the surface, usually the local resolution map of this map. It must have the same box.",
+    note: "Gray points have no estimate (outside its mask).",
+  },
+  angularDistribution3d: {
+    title: "Angular distribution",
+    text: "Spikes around the map show from which directions the particles of a refinement were seen: the longer and redder, the more particles.",
+    note: "Directions without spikes were never seen; a map refined from few directions is stretched along the missing ones.",
+  },
+  atomicModel3d: {
+    title: "Atomic model",
+    text: "An atomic model of the project drawn over the map, placed with the map's origin.",
+    note: "Lower the opacity of the map to see the atoms inside it.",
+  },
+  atomicRepresentation3d: {
+    title: "Show",
+    options: [
+      ["backbone", "a tube through the chain of each molecule."],
+      ["sticks", "every bond (very large models are drawn as backbone)."],
+    ],
+  },
+  atomicColor3d: {
+    title: "Model color",
+    options: [
+      ["Chain", "each chain its own color."],
+      ["Element", "carbon gray, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange."],
+      ["B-factor", "how much each atom moves, as written in the file: blue the most ordered, red the most flexible."],
+    ],
+    note: "B-factor colors span 96% of the atoms; the few beyond take the end colors.",
+  },
+  angularSpikeLength3d: {
+    title: "Spike length",
+    text: "The length of the longest spike, as a fraction of the box radius.",
+  },
+  resolutionRange3d: {
+    title: "Resolution range",
+    text: "The resolutions (Å) of the first and last color.",
+    note: "Narrow it to see the differences where the resolution is best.",
+  },
+  lighting3d: {
+    title: "Lighting",
+    options: [
+      ["Default", "a main light with soft shadows."],
+      ["Full", "brighter, with deeper shadows and highlights."],
+      ["Soft", "mostly even light: shows the cavities."],
+      ["Flat", "no shading; best with silhouettes."],
+    ],
+  },
+  outline3d: {
+    title: "Silhouettes",
+    text: "Draws a line where the surface hides what is behind it, as molecular viewers do.",
+    options: [
+      ["Off", "no line."],
+      ["Thin / Medium / Thick", "the width of the line."],
+    ],
+  },
+  background3d: {
+    title: "Background",
+    text: "The color behind the map.",
+    options: [
+      ["Light", "light gray."],
+      ["White", "plain white, good for figures."],
+      ["Black", "plain black."],
+      ["Gradient", "light at the top, darker at the bottom."],
+    ],
+  },
+  depthCue3d: {
+    title: "Depth cue",
+    text: "Fades the farther parts of the surface into the background to show depth.",
+  },
+  projection3d: {
+    title: "Projection",
+    options: [
+      ["persp.", "nearer parts look larger, as the eye sees."],
+      ["ortho.", "sizes are kept: better to compare distances."],
+    ],
+  },
+  rayMode3d: {
+    title: "Rays",
+    options: [
+      ["blend", "adds up the density along each ray."],
+      ["MIP", "the brightest density along each ray: good for tomograms and weak features."],
+      ["iso", "a lit surface where the density first passes the lower end of the density window."],
+    ],
+  },
+  innerSurface3d: {
+    title: "Inner surface",
+    text: "A second, opaque surface at a higher level inside the main one.",
+    note: "Lower the opacity of the main surface to see it. It is computed in the browser from a reduced copy of the map.",
+  },
+  caps3d: {
+    title: "Caps",
+    text: "Closes the surface where the clipping planes cut it, so the cut part of the map looks solid.",
+  },
+  surfaceColor3d: {
+    title: "Surface color",
+    text: "The color of the surface in Solid coloring.",
+    options: [["Reset", "back to the tint of the colormap."]],
+  },
+  colormap3d: {
+    title: "Colormap",
+    text: "The colors used by Solid and Density coloring.",
+    note: "Regions makes its own colors.",
+  },
+  opacity3d: {
+    title: "Opacity",
+    text: "How solid the map looks. Lower it to see through the map, for example the atoms of a model inside it.",
+  },
+  thrMode: {
+    title: "Threshold mode",
+    options: [
+      ["Percentile", "the limits are histogram percentiles."],
+      ["Absolute", "the limits are real map values."],
+    ],
+  },
+  thrPct: { title: "Percentile range", text: "The map is drawn between these percentiles (0–100)." },
+  thrAbs: { title: "Value range", text: "Voxels outside this range are not drawn." },
+  surfaceCount: { title: "Surfaces", text: "Number of surfaces in the simple fallback view." },
+  sliceColorOverlay: {
+    title: "Color overlay",
+    text: "Colors the slice with the same coloring as the 3D view.",
+    options: [
+      ["off", "the plain gray slice."],
+      ["solid", "one tint over the slice."],
+      ["density", "colored by the map value."],
+      ["regions", "each separate piece its own color."],
+    ],
+  },
+  volumeWindow3d: {
+    title: "Density window",
+    text: "The range of values (as percentiles) that the volume view draws.",
+    note: "A narrower window near the top shows only the strongest density.",
+  },
+  isoRenderMode3d: {
+    title: "Mode",
+    options: [
+      ["volume", "the density drawn as a cloud, ray by ray."],
+      ["surface", "a shaded surface at the contour level."],
+      ["mesh", "the same surface as a wireframe."],
+    ],
+  },
+  axis: { title: "Axis", options: [["Z / Y / X", "the axis the slices are taken along."]] },
+  sliceLayout: {
+    title: "Layout",
+    options: [
+      ["single", "one slice at a time."],
+      ["3 Views", "the Z, Y and X slices at once, linked by a crosshair."],
+    ],
+  },
+  sliceIndex: { title: "Slice", text: "Which slice along the chosen axis." },
+  sliceIndexZ: { title: "Z slice", text: "Which Z slice (the XY plane)." },
+  sliceIndexY: { title: "Y slice", text: "Which Y slice (the XZ plane)." },
+  sliceIndexX: { title: "X slice", text: "Which X slice (the YZ plane)." },
+  colormap2d: { title: "Colormap", text: "The colors used to draw the slices." },
+  histogram: { title: "Histogram", text: "How the values of the selected map are spread." },
+  interp2d: {
+    title: "Interpolation",
+    text: "How slices look when zoomed in.",
+    options: [
+      ["nearest", "square pixels."],
+      ["linear", "smooth."],
+      ["high", "the smoothest."],
+    ],
+  },
+  sharpen2d: {
+    title: "Sharpen",
+    text: "A light sharpening of the slice shown. Only the display changes.",
+  },
+  brightness2d: {
+    title: "Brightness",
+    text: "100% leaves the slice as it is. Only the display changes; nothing is loaded again.",
+  },
+  contrast2d: {
+    title: "Contrast",
+    text: "100% leaves the slice as it is. Only the display changes; nothing is loaded again.",
+  },
+  pan2d: { title: "Move", text: "Ctrl + drag or the middle button moves the slice. Fit puts it back." },
+  zoom2d: { title: "Zoom", text: "The mouse wheel zooms. Double-click fits the slice again." },
+  surfaceLevel3d: {
+    title: "Contour",
+    text: "The map value where the surface is drawn.",
+    options: [
+      ["Lower", "shows more density, also weaker parts and noise."],
+      ["Higher", "keeps only the strongest density."],
+    ],
+    note: "The map itself is not changed.",
+  },
+  hideDust3d: {
+    title: "Hide dust",
+    text: "Removes small loose pieces of surface.",
+    options: [
+      ["Off", "every piece is shown."],
+      ["Light / Standard / Strong", "removes small, medium or larger pieces."],
+    ],
+    note: "Standard suits most maps; turn it off when small separate densities matter.",
+  },
+  surfaceSmoothing3d: {
+    title: "Smoothing",
+    text: "Smooths the drawn surface while keeping its overall shape.",
+    options: [
+      ["Off", "the surface as computed."],
+      ["Low / Medium / High", "more and more smoothing."],
+    ],
+    note: "The map itself is not changed.",
+  },
+  cameraPreset3d: {
+    title: "View",
+    text: "Turns the camera to look along one of the map axes. Nothing is loaded again.",
+  },
+  clipping3d: {
+    title: "Clipping",
+    text: "Draws only the part of the map between the X, Y and Z limits; the rest is not drawn at all.",
+    options: [
+      ["Show slices", "the map density on the two cut faces of that axis."],
+      ["Reset", "the whole map again."],
+    ],
+  },
+  slicePlanes3d: {
+    title: "Clipping slices",
+    text: "Shows the density on the two cut faces of each axis that has slices on. Move the limits to choose the cuts.",
+  },
+  slicePlaneOpacity3d: {
+    title: "Slice opacity",
+    text: "How solid the density on the cut faces looks.",
+  },
 };
 
 const SliceSlider = styled(Slider)(({ theme }) => ({
@@ -4000,14 +4169,9 @@ export default function VolumeViewer({
         anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
         transformOrigin={{ vertical: "top", horizontal: "left" }}
         disableRestoreFocus
-        PaperProps={{ sx: { p: 1.25, maxWidth: 320 } }}
+        PaperProps={{ sx: { p: 1.75, maxWidth: 360 } }}
       >
-        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>
-          {helpKey}
-        </Typography>
-        <Typography variant="body2" color="text.secondary">
-          {helpKey ? HELP_TEXT[helpKey] ?? "No help available." : ""}
-        </Typography>
+        {helpKey && <HelpContent entry={HELP_TEXT[helpKey]} />}
       </Popover>
     </Box>
   );
@@ -6735,6 +6899,29 @@ function SurfaceColorRow({
         </Box>
       }
     />
+  );
+}
+
+// The help of one option: what it does, then each choice in bold with what it means
+function HelpContent({ entry }: { entry?: HelpEntry }) {
+  if (!entry) return <Typography sx={{ fontSize: 14 }}>No help available.</Typography>;
+  return (
+    <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+      <Typography sx={{ fontSize: 15.5, fontWeight: 600 }}>{entry.title}</Typography>
+      {entry.text && <Typography sx={{ fontSize: 14, lineHeight: 1.5 }}>{entry.text}</Typography>}
+      {entry.options && (
+        <Box component="ul" sx={{ m: 0, pl: 2.25, display: "flex", flexDirection: "column", gap: 0.5 }}>
+          {entry.options.map(([name, text]) => (
+            <Typography component="li" key={name} sx={{ fontSize: 14, lineHeight: 1.5 }}>
+              <Box component="strong" sx={{ fontWeight: 600 }}>{name}</Box>: {text}
+            </Typography>
+          ))}
+        </Box>
+      )}
+      {entry.note && (
+        <Typography color="text.secondary" sx={{ fontSize: 13.5, lineHeight: 1.5 }}>{entry.note}</Typography>
+      )}
+    </Box>
   );
 }
 

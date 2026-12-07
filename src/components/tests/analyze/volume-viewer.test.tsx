@@ -1664,10 +1664,11 @@ describe("VolumeViewer", () => {
 
         fireEvent.click(getNthButtonFromTestId("help-icon", 0));
 
-        expect(await screen.findByText("sliceLayout")).toBeInTheDocument();
-        expect(
-            screen.getByText(/Single shows one slice view at a time/i),
-        ).toBeInTheDocument();
+        // A readable title, then each choice in bold with what it does
+        const popover = await screen.findByRole("presentation");
+        expect(within(popover).getByText("Layout")).toBeInTheDocument();
+        expect(within(popover).getByText("3 Views", { selector: "strong" })).toBeInTheDocument();
+        expect(within(popover).getByText(/the Z, Y and X slices at once/)).toBeInTheDocument();
     });
 
     it("changes interpolation in single-slice mode", async () => {
