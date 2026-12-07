@@ -53,6 +53,7 @@ import type { VolumeSurfaceMesh } from "@/services/ProjectService";
 import type { AngularDistribution, AtomicModelForMap, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
+import AtomicBFactorLegend from "./atomic-bfactor-legend";
 import {
   MAX_DRAWN_BONDS,
   clampNormalized,
@@ -219,7 +220,7 @@ const HELP_TEXT: Record<string, string> = {
   atomicRepresentation3d:
     "Backbone draws a tube through the chain of each molecule. Sticks draws every bond (large models are drawn as backbone).",
   atomicColor3d:
-    "Chain gives each chain its own color. Element colors each atom by its element: carbon gray, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.",
+    "Chain gives each chain its own color. Element colors each atom by its element: carbon gray, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange. B-factor colors each atom by how much it moves, as written in the file: blue the most ordered, red the most flexible. The colors span 96% of the atoms; the few beyond take the end colors.",
   angularSpikeLength3d:
     "The length of the longest spike, as a fraction of the box radius.",
   resolutionRange3d:
@@ -611,7 +612,7 @@ export default function VolumeViewer({
   const [atomicData, setAtomicData] = useState<AtomicModelForMap | null>(null);
   const [atomicLoading, setAtomicLoading] = useState(false);
   const [atomicError, setAtomicError] = useState<string | null>(null);
-  const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" }>({
+  const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }>({
     representation: "backbone",
     colorBy: "chain",
   });
@@ -6197,8 +6198,8 @@ function AtomicModelControls({
   data: AtomicModelForMap | null;
   loading: boolean;
   error: string | null;
-  style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" };
-  onStyleChange: (style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" }) => void;
+  style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" };
+  onStyleChange: (style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }) => void;
   onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
 }) {
   const notes: string[] = [];
@@ -6281,9 +6282,11 @@ function AtomicModelControls({
               >
                 <ToggleButton value="chain">chain</ToggleButton>
                 <ToggleButton value="element">element</ToggleButton>
+                <ToggleButton value="bfactor">b-factor</ToggleButton>
               </ToggleButtonGroup>
             }
           />
+          {style.colorBy === "bfactor" && <AtomicBFactorLegend model={data} />}
         </>
       )}
       {notes.map((note) => (

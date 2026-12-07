@@ -17,6 +17,7 @@ import type { AtomicModelAlone, OutputAtomicModel } from "@/api/projects";
 import AtomicModelView from "./atomic-model-view";
 import type { MeshAtomicStyle } from "./atomic-model-render";
 import VolumeViewer from "./volume-viewer";
+import AtomicBFactorLegend from "./atomic-bfactor-legend";
 import { MAX_DRAWN_BONDS } from "./volume-3d-types";
 
 /** An atomic model output (one model or a set of models) shown on its own, or over the map it belongs to. */
@@ -183,7 +184,9 @@ export default function AtomicModelViewer({
         >
           <ToggleButton value="chain">chain</ToggleButton>
           <ToggleButton value="element">element</ToggleButton>
+          <ToggleButton value="bfactor">b-factor</ToggleButton>
         </ToggleButtonGroup>
+        {model && style.colorBy === "bfactor" && <AtomicBFactorLegend model={model} />}
         {tooManyBonds && (
           <Typography color="text.secondary" sx={{ fontSize: 13.5 }}>
             This model is too large to draw every bond: its backbone is shown.

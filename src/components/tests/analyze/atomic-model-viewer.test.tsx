@@ -37,6 +37,7 @@ function modelAlone(fileName: string, itemId: string | null, map: any = null) {
     return {
         atomCount: 4579, modelCount: 1, chains: ["A", "B", "C", "D"], positions: [0, 0, 0], elements: ["C"],
         chainIndex: [0], residueNumbers: [1], residueNames: ["ALA"], atomNames: ["CA"], hetero: [0], bonds: [],
+        bFactors: [12.5, 80, 40],
         bondsOmitted: false, backbone: [], samplingRate: 1, center: [0, 0, 0], radius: 30, itemId, fileName, map,
     };
 }
@@ -62,6 +63,10 @@ describe("AtomicModelViewer", () => {
         fireEvent.click(screen.getByRole("button", { name: "sticks" }));
         fireEvent.click(screen.getByRole("button", { name: "element" }));
         expect(screen.getByTestId("mock-atomic-view")).toHaveAttribute("data-style", "sticks/element");
+        fireEvent.click(screen.getByRole("button", { name: "b-factor" }));
+        expect(screen.getByTestId("mock-atomic-view")).toHaveAttribute("data-style", "sticks/bfactor");
+        expect(screen.getByText("≤ 13.6 Å²")).toBeInTheDocument();
+        expect(screen.getByText("≥ 78.4 Å²")).toBeInTheDocument();
         fireEvent.click(screen.getByRole("button", { name: "Reset view" }));
         expect(screen.getByTestId("mock-atomic-view")).toHaveAttribute("data-reset", "1");
 

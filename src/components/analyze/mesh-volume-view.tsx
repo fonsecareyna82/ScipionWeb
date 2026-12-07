@@ -71,7 +71,7 @@ type MeshColorLegend = {
 
 // Best resolution (fewest Å) in blue, worst in red, as local resolution maps are usually shown
 const RESOLUTION_COLORMAP = "turbo";
-const DEFAULT_ATOMIC_STYLE: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" } = {
+const DEFAULT_ATOMIC_STYLE: MeshAtomicStyle = {
     representation: "backbone",
     colorBy: "chain",
 };

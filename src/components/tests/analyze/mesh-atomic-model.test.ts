@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { buildAtomicModelObject, meshVoxelFrame } from "../../analyze/atomic-model-render";
+import { atomicBFactorRange, buildAtomicModelObject, meshVoxelFrame } from "../../analyze/atomic-model-render";
 
 describe("atomic model in the 3D view", () => {
     // Three atoms of one chain and one of another, in voxels of a 100 voxel map shown as a 50 voxel mesh
@@ -46,6 +46,24 @@ describe("atomic model in the 3D view", () => {
         links.getColorAt(0, first);
         links.getColorAt(1, second);
         expect(first.getHex()).toBe(second.getHex());
+    });
+
+    it("colors by B-factor from the lowest (blue) to the highest (red)", () => {
+        const withB = { ...model, bFactors: [10, 20, 90, 50] };
+        // The 2nd and 98th percentiles of 10, 20, 50, 90
+        const range = atomicBFactorRange(withB)!;
+        expect(range[0]).toBeCloseTo(10.6, 5);
+        expect(range[1]).toBeCloseTo(87.6, 5);
+        expect(atomicBFactorRange({ bFactors: [] })).toBeNull();
+
+        const group = buildAtomicModelObject(withB, meshVoxelFrame(mesh)!, { representation: "sticks", colorBy: "bfactor" });
+        const [links] = group.children as THREE.InstancedMesh[];
+        const low = new THREE.Color();
+        const high = new THREE.Color();
+        links.getColorAt(0, low); // atom 0, B 10
+        links.getColorAt(3, high); // atom 2, B 90
+        expect(low.b).toBeGreaterThan(low.r);
+        expect(high.r).toBeGreaterThan(high.b);
     });
 
     it("draws nothing without links", () => {

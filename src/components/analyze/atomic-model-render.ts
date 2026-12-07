@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { VolumeSurfaceMesh } from "@/services/ProjectService";
 import { MAX_DRAWN_BONDS } from "./volume-3d-types";
+import { colormapStops, sampleColormap } from "./mesh-render-style";
 
 /** An atomic model in the voxels (x, y, z) of the map; bonds and backbone are pairs of atom indices. */
 export type MeshAtomicModel = {
@@ -10,12 +11,17 @@ export type MeshAtomicModel = {
     bonds: ArrayLike<number>;
     backbone: ArrayLike<number>;
     samplingRate: number;
+    // How much each atom moves (Å²), as written in the file
+    bFactors?: ArrayLike<number>;
 };
 
 export type MeshAtomicStyle = {
     representation: "backbone" | "sticks";
-    colorBy: "chain" | "element";
+    colorBy: "chain" | "element" | "bfactor";
 };
+
+// Low B-factors (well ordered) in blue, high ones (flexible) in red
+export const BFACTOR_COLORMAP = "turbo";
 
 
 const ELEMENT_COLORS: Record<string, number> = {
@@ -46,9 +52,47 @@ export function meshVoxelFrame(mesh: VolumeSurfaceMesh): MeshVoxelFrame | null {
     return { ratio, center: [Number(center[0]), Number(center[1]), Number(center[2])], scale };
 }
 
-function atomColor(model: MeshAtomicModel, index: number, colorBy: MeshAtomicStyle["colorBy"]): number {
-    if (colorBy === "element") return ELEMENT_COLORS[(model.elements[index] || "").toUpperCase()] ?? OTHER_ELEMENT_COLOR;
-    return CHAIN_COLORS[Math.abs(Number(model.chainIndex[index]) || 0) % CHAIN_COLORS.length];
+/** The B-factors of the ends of the colors: the 2nd and 98th percentiles, so a few extreme atoms (loose ends,
+ * waters) do not leave all the others in one color. Null when the model has none. */
+export function atomicBFactorRange(model: Pick<MeshAtomicModel, "bFactors">): [number, number] | null {
+    const values = model.bFactors;
+    if (!values || values.length === 0) return null;
+    const finite: number[] = [];
+    for (let index = 0; index < values.length; index++) {
+        const value = Number(values[index]);
+        if (Number.isFinite(value)) finite.push(value);
+    }
+    if (finite.length === 0) return null;
+    finite.sort((a, b) => a - b);
+    const percentile = (fraction: number) => {
+        const position = fraction * (finite.length - 1);
+        const lower = Math.floor(position);
+        const upper = Math.min(finite.length - 1, lower + 1);
+        return finite[lower] + (finite[upper] - finite[lower]) * (position - lower);
+    };
+    return [percentile(0.02), percentile(0.98)];
+}
+
+// Paints an atom's color into target
+function atomColorizer(model: MeshAtomicModel, colorBy: MeshAtomicStyle["colorBy"]) {
+    if (colorBy === "bfactor") {
+        const range = atomicBFactorRange(model);
+        const stops = colormapStops(BFACTOR_COLORMAP);
+        const scratch = new THREE.Color();
+        return (index: number, target: THREE.Color) => {
+            const value = Number(model.bFactors?.[index]);
+            if (!range || !Number.isFinite(value)) return target.setHex(OTHER_ELEMENT_COLOR);
+            // All alike: the middle color
+            const fraction = range[1] > range[0] ? Math.max(0, Math.min(1, (value - range[0]) / (range[1] - range[0]))) : 0.5;
+            return sampleColormap(stops, fraction, target, scratch);
+        };
+    }
+    if (colorBy === "element") {
+        return (index: number, target: THREE.Color) =>
+            target.setHex(ELEMENT_COLORS[(model.elements[index] || "").toUpperCase()] ?? OTHER_ELEMENT_COLOR);
+    }
+    return (index: number, target: THREE.Color) =>
+        target.setHex(CHAIN_COLORS[Math.abs(Number(model.chainIndex[index]) || 0) % CHAIN_COLORS.length]);
 }
 
 // One cylinder per half link, each half in the color of its atom, in the frame of the surface
@@ -90,6 +134,7 @@ export function buildAtomicModelObject(
     const scale = new THREE.Vector3();
     const matrix = new THREE.Matrix4();
     const color = new THREE.Color();
+    const paint = atomColorizer(model, style.colorBy);
     let instance = 0;
     for (let link = 0; link < linkCount; link++) {
         const first = Number(links[link * 2]);
@@ -106,7 +151,7 @@ export function buildAtomicModelObject(
             scale.set(radius, length, radius);
             matrix.compose(start, rotation, scale);
             mesh.setMatrixAt(instance, matrix);
-            mesh.setColorAt(instance, color.setHex(atomColor(model, atom, style.colorBy)));
+            mesh.setColorAt(instance, paint(atom, color));
             instance++;
         }
     }
@@ -124,7 +169,7 @@ export function buildAtomicModelObject(
         toFrame(atom, a);
         matrix.makeScale(radius, radius, radius).setPosition(a);
         jointMesh.setMatrixAt(joint, matrix);
-        jointMesh.setColorAt(joint, color.setHex(atomColor(model, atom, style.colorBy)));
+        jointMesh.setColorAt(joint, paint(atom, color));
         joint++;
     }
     jointMesh.instanceMatrix.needsUpdate = true;

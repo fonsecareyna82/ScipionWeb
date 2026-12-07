@@ -3434,6 +3434,7 @@ export interface AtomicModelForMap {
   residueNames: string[];
   atomNames: string[];
   hetero: number[];
+  bFactors?: number[];
   bonds: number[];
   bondsOmitted: boolean;
   backbone: number[];
