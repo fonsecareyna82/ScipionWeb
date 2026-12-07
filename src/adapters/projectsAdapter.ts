@@ -643,6 +643,14 @@ const defaultService: ProjectService = {
   fetchProjectProjectionAlignedSets: (projectId: Id) => api.fetchProjectProjectionAlignedSets(toId(projectId)),
   fetchAngularDistribution: (projectId: Id, protocolId: Id, outputName: string, regions?: number) =>
     api.fetchAngularDistribution(toId(projectId), toId(protocolId), outputName, regions),
+  fetchProjectAtomicModels: (projectId: Id) => api.fetchProjectAtomicModels(toId(projectId)),
+  fetchAtomicModelForVolume: (
+    projectId: Id,
+    protocolId: Id,
+    outputName: string,
+    volumeId: Id,
+    model: { protocolId: string; outputName: string; itemId?: string | null },
+  ) => api.fetchAtomicModelForVolume(toId(projectId), toId(protocolId), outputName, volumeId, model),
 
   getVolumeSurfaceMesh(
     projectId,

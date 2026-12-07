@@ -3413,6 +3413,61 @@ export async function fetchAngularDistribution(
   return (await safeJson<AngularDistribution>(res)) as AngularDistribution;
 }
 
+/** An atomic model of the project (a single model output, or one model of a set). */
+export interface ProjectAtomicModel {
+  protocolId: string;
+  protocolLabel: string;
+  outputName: string;
+  itemId: string | null;
+  fileName: string;
+}
+
+/** An atomic model placed in the voxels (x, y, z) of a map; bonds and backbone are pairs of atom indices. */
+export interface AtomicModelForMap {
+  atomCount: number;
+  modelCount: number;
+  chains: string[];
+  positions: number[];
+  elements: string[];
+  chainIndex: number[];
+  residueNumbers: number[];
+  residueNames: string[];
+  atomNames: string[];
+  hetero: number[];
+  bonds: number[];
+  bondsOmitted: boolean;
+  backbone: number[];
+  insideFraction: number;
+  samplingRate: number;
+  originShifts: [number, number, number];
+  originStored: boolean;
+  mapDims: [number, number, number];
+}
+
+export async function fetchProjectAtomicModels(projectId: Id): Promise<ProjectAtomicModel[]> {
+  const res = await fetchWithAuth(`${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/atomic-models`);
+  if (!res.ok) throw await toApiError(res, "The atomic models of the project could not be read");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.models) ? raw.models : [];
+}
+
+export async function fetchAtomicModelForVolume(
+  projectId: Id,
+  protocolId: Id,
+  outputName: string,
+  volumeId: Id,
+  model: { protocolId: string; outputName: string; itemId?: string | null },
+): Promise<AtomicModelForMap> {
+  const query = new URLSearchParams({ modelProtocolId: model.protocolId, modelOutputName: model.outputName });
+  if (model.itemId) query.set("modelItemId", model.itemId);
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}` +
+      `/outputs/${encodeURIComponent(outputName)}/volumes/${encodeURIComponent(String(volumeId))}/atomic-model?${query}`,
+  );
+  if (!res.ok) throw await toApiError(res, "The atomic model could not be read");
+  return (await safeJson<AtomicModelForMap>(res)) as AtomicModelForMap;
+}
+
 export async function getVolumeSurfaceMesh(
   projectId: Id,
   protocolId: Id,

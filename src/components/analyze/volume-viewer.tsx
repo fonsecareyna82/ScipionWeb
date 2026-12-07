@@ -50,10 +50,11 @@ import {
   touchCachedEntry,
 } from "./lru-object-cache";
 import type { VolumeSurfaceMesh } from "@/services/ProjectService";
-import type { AngularDistribution, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, AtomicModelForMap, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import {
+  MAX_DRAWN_BONDS,
   clampNormalized,
   createFullVolumeClipBounds,
   type VolumeAxis,
@@ -211,6 +212,12 @@ const HELP_TEXT: Record<string, string> = {
     "The map whose value colors each point of the surface, usually the local resolution map of this map. It must have the same box. Gray points have no estimate there (outside its mask).",
   angularDistribution3d:
     "Spikes around the map show from which directions the particles of a refinement were seen: the longer and redder, the more particles. Directions without spikes were never seen; a map refined from few directions is stretched along the missing ones.",
+  atomicModel3d:
+    "An atomic model of the project drawn over the map, placed with the map's origin as when both are opened together. Lower the opacity of the map to see the atoms inside it.",
+  atomicRepresentation3d:
+    "Backbone draws a tube through the chain of each molecule. Sticks draws every bond (large models are drawn as backbone).",
+  atomicColor3d:
+    "Chain gives each chain its own color. Element colors each atom by its element: carbon gray, nitrogen blue, oxygen red, sulfur yellow, phosphorus orange.",
   angularSpikeLength3d:
     "The length of the longest spike, as a fraction of the box radius.",
   resolutionRange3d:
@@ -593,6 +600,70 @@ export default function VolumeViewer({
       cancelled = true;
     };
   }, [angularSourceKey, svc, projectId]);
+
+  // An atomic model of the project drawn over the surface
+  const [atomicModels, setAtomicModels] = useState<ProjectAtomicModel[] | null>(null);
+  const [atomicModelsError, setAtomicModelsError] = useState<string | null>(null);
+  const [atomicKey, setAtomicKey] = useState("");
+  const [atomicData, setAtomicData] = useState<AtomicModelForMap | null>(null);
+  const [atomicLoading, setAtomicLoading] = useState(false);
+  const [atomicError, setAtomicError] = useState<string | null>(null);
+  const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" }>({
+    representation: "backbone",
+    colorBy: "chain",
+  });
+
+  useEffect(() => {
+    if (!wantsAngularSets || atomicModels !== null) return;
+    if (typeof svc?.fetchProjectAtomicModels !== "function") {
+      setAtomicModels([]);
+      return;
+    }
+    let cancelled = false;
+    svc.fetchProjectAtomicModels(projectId)
+      .then((models) => {
+        if (cancelled) return;
+        setAtomicModels(models);
+        setAtomicModelsError(null);
+      })
+      .catch((error: any) => {
+        if (cancelled) return;
+        setAtomicModels([]);
+        setAtomicModelsError(error?.message || "The atomic models of the project could not be read");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wantsAngularSets, atomicModels, svc, projectId]);
+
+  useEffect(() => {
+    setAtomicData(null);
+    setAtomicError(null);
+    const model = (atomicModels ?? []).find((item) => atomicModelKey(item) === atomicKey);
+    if (!atomicKey || !model || selectedId == null || typeof svc?.fetchAtomicModelForVolume !== "function") {
+      setAtomicLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setAtomicLoading(true);
+    svc.fetchAtomicModelForVolume(projectId, protocolId, outputName, selectedId, {
+      protocolId: model.protocolId,
+      outputName: model.outputName,
+      itemId: model.itemId,
+    })
+      .then((data) => {
+        if (!cancelled) setAtomicData(data);
+      })
+      .catch((error: any) => {
+        if (!cancelled) setAtomicError(error?.message || "The atomic model could not be read");
+      })
+      .finally(() => {
+        if (!cancelled) setAtomicLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [atomicKey, atomicModels, selectedId, svc, projectId, protocolId, outputName]);
 
   const needsHistogram =
     active &&
@@ -2745,6 +2816,8 @@ export default function VolumeViewer({
                   colorValueRange={coloringByResolution ? resolutionLimits : null}
                   angularDistribution={angularSourceKey ? angularDistribution : null}
                   angularSpikeLength={angularSpikeLength}
+                  atomicModel={atomicKey ? atomicData : null}
+                  atomicStyle={atomicStyle}
                   renderStyle={meshStyle3d}
                   lengthScale={meshLengthScale}
                   previewMesh={surfacePreviewLevel != null ? liveSurfaces.preview : null}
@@ -3445,6 +3518,21 @@ export default function VolumeViewer({
                               />
                             }
                           />
+
+                          {usesSurfaceMesh3d && (
+                            <AtomicModelControls
+                              models={atomicModels}
+                              modelsError={atomicModelsError}
+                              modelKey={atomicKey}
+                              onModelChange={setAtomicKey}
+                              data={atomicData}
+                              loading={atomicLoading}
+                              error={atomicError}
+                              style={atomicStyle}
+                              onStyleChange={setAtomicStyle}
+                              onHelp={openHelp}
+                            />
+                          )}
 
                           {usesSurfaceMesh3d && (
                             <AngularDistributionControls
@@ -6079,6 +6167,129 @@ function SectionTitle({ title }: { title: string }) {
     >
       {title}
     </Typography>
+  );
+}
+
+function atomicModelKey(model: ProjectAtomicModel): string {
+  return `${model.protocolId}|${model.outputName}|${model.itemId ?? ""}`;
+}
+
+// Which atomic model is drawn over the map, and how
+function AtomicModelControls({
+  models,
+  modelsError,
+  modelKey,
+  onModelChange,
+  data,
+  loading,
+  error,
+  style,
+  onStyleChange,
+  onHelp,
+}: {
+  models: ProjectAtomicModel[] | null;
+  modelsError: string | null;
+  modelKey: string;
+  onModelChange: (key: string) => void;
+  data: AtomicModelForMap | null;
+  loading: boolean;
+  error: string | null;
+  style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" };
+  onStyleChange: (style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" }) => void;
+  onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
+}) {
+  const notes: string[] = [];
+  if (modelsError) notes.push(modelsError);
+  else if (error) notes.push(error);
+  else if (models && models.length === 0) notes.push("There are no atomic models in this project.");
+  else if (loading) notes.push("Reading the atomic model…");
+  else if (modelKey && data) {
+    const chains = data.chains.length;
+    notes.push(
+      `${data.atomCount.toLocaleString("en-US")} atoms in ${chains} chain${chains === 1 ? "" : "s"}` +
+        (data.modelCount > 1 ? `; the first of ${data.modelCount} models is shown.` : "."),
+    );
+    if (style.representation === "sticks" && (data.bondsOmitted || data.bonds.length / 2 > MAX_DRAWN_BONDS)) {
+      notes.push("This model is too large to draw every bond: its backbone is shown.");
+    }
+    if (data.insideFraction < 0.5) {
+      notes.push(
+        `Only ${Math.round(data.insideFraction * 100)}% of the atoms fall inside the box of the map: ` +
+          (data.originStored ? "the model may not be fitted to this map." : "the map has no origin stored; the model may be shifted."),
+      );
+    }
+  }
+
+  return (
+    <>
+      <ParamRow
+        label="Atomic model"
+        helpKey="atomicModel3d"
+        onHelp={onHelp}
+        control={
+          <TextField
+            size="small"
+            select
+            value={modelKey}
+            disabled={!models || models.length === 0}
+            onChange={(event) => onModelChange(event.target.value)}
+            SelectProps={{
+              displayEmpty: true,
+              MenuProps: { disablePortal: true },
+              SelectDisplayProps: { "aria-label": "Atomic model" } as React.HTMLAttributes<HTMLDivElement>,
+            }}
+          >
+            <MenuItem value="">{models ? "Hidden" : "Loading…"}</MenuItem>
+            {(models ?? []).map((item) => (
+              <MenuItem key={atomicModelKey(item)} value={atomicModelKey(item)}>
+                {`${item.protocolLabel} (#${item.protocolId}) · ${item.fileName || item.outputName}`}
+              </MenuItem>
+            ))}
+          </TextField>
+        }
+      />
+      {modelKey && data && (
+        <>
+          <ParamRow
+            label="Show"
+            helpKey="atomicRepresentation3d"
+            onHelp={onHelp}
+            control={
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={style.representation}
+                onChange={(_, value) => value && onStyleChange({ ...style, representation: value })}
+              >
+                <ToggleButton value="backbone">backbone</ToggleButton>
+                <ToggleButton value="sticks">sticks</ToggleButton>
+              </ToggleButtonGroup>
+            }
+          />
+          <ParamRow
+            label="Color"
+            helpKey="atomicColor3d"
+            onHelp={onHelp}
+            control={
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={style.colorBy}
+                onChange={(_, value) => value && onStyleChange({ ...style, colorBy: value })}
+              >
+                <ToggleButton value="chain">chain</ToggleButton>
+                <ToggleButton value="element">element</ToggleButton>
+              </ToggleButtonGroup>
+            }
+          />
+        </>
+      )}
+      {notes.map((note) => (
+        <Typography key={note} variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
+          {note}
+        </Typography>
+      ))}
+    </>
   );
 }
 

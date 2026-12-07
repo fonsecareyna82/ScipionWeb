@@ -47,3 +47,6 @@ function normalizeRange(range?: [number, number]): [number, number] {
   const second = clampNormalized(range[1]);
   return first <= second ? [first, second] : [second, first];
 }
+
+// Above this many bonds an atomic model's sticks would be too heavy to draw: its backbone is drawn instead
+export const MAX_DRAWN_BONDS = 80000;

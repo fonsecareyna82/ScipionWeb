@@ -12,6 +12,8 @@ const serviceMocks = vi.hoisted(() => ({
     fetchProjectVolumeOutputs: vi.fn(),
     fetchProjectProjectionAlignedSets: vi.fn(),
     fetchAngularDistribution: vi.fn(),
+    fetchProjectAtomicModels: vi.fn(),
+    fetchAtomicModelForVolume: vi.fn(),
 }));
 
 beforeAll(() => {
@@ -71,7 +73,7 @@ vi.mock("../../analyze/gpu-volume-view", () => ({
 const meshCapture = vi.fn(async (_options: { scale: number; transparent: boolean }) => new Blob(["png"], { type: "image/png" }));
 
 vi.mock("../../analyze/mesh-volume-view", () => ({
-    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength }: any) => {
+    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength, atomicModel, atomicStyle }: any) => {
         if (captureRef) captureRef.current = meshCapture;
         return (
         <div
@@ -83,6 +85,8 @@ vi.mock("../../analyze/mesh-volume-view", () => ({
             data-color-mode={colorMode ?? ""}
             data-angular-directions={angularDistribution ? angularDistribution.directions.length : 0}
             data-angular-spike-length={angularSpikeLength ?? ""}
+            data-atomic-atoms={atomicModel ? atomicModel.atomCount : 0}
+            data-atomic-style={atomicStyle ? `${atomicStyle.representation}/${atomicStyle.colorBy}` : ""}
             data-reset-view-key={resetViewKey}
             data-camera-preset={cameraCommand?.preset ?? ""}
             data-camera-key={cameraCommand?.key ?? 0}
@@ -252,6 +256,7 @@ describe("VolumeViewer", () => {
 
         serviceMocks.listOutputVolumes.mockResolvedValue(makeVolumes());
         serviceMocks.fetchProjectProjectionAlignedSets.mockResolvedValue([]);
+        serviceMocks.fetchProjectAtomicModels.mockResolvedValue([]);
 
         serviceMocks.getVolumeInfo.mockImplementation(
             async (
@@ -831,6 +836,43 @@ describe("VolumeViewer", () => {
         });
         expect(view).toHaveAttribute("data-color-mode", "radial");
         expect(serviceMocks.getVolumeSurfaceMesh).toHaveBeenCalledTimes(surfaceCalls);
+    });
+
+    it("draws an atomic model of the project over the map", async () => {
+        serviceMocks.fetchProjectAtomicModels.mockResolvedValue([
+            { protocolId: "7", protocolLabel: "import model", outputName: "outputPdb", itemId: null, fileName: "5ni1.cif" },
+        ]);
+        serviceMocks.fetchAtomicModelForVolume.mockResolvedValue({
+            atomCount: 4579, modelCount: 1, chains: ["A", "B", "C", "D"], positions: [1, 2, 3], elements: ["C"],
+            chainIndex: [0], residueNumbers: [1], residueNames: ["ALA"], atomNames: ["CA"], hetero: [0], bonds: [],
+            bondsOmitted: false, backbone: [], insideFraction: 0.3, samplingRate: 1, originShifts: [0, 0, 0],
+            originStored: false, mapDims: [100, 100, 100],
+        });
+        renderViewer();
+
+        expect(await screen.findByText("Vol A")).toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "3D Map" }));
+        expect(await screen.findByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-atoms", "0");
+        fireEvent.click(screen.getByRole("button", { name: "Appearance" }));
+        await waitFor(() => {
+            expect(screen.getByRole("combobox", { name: "Atomic model" })).not.toHaveAttribute("aria-disabled", "true");
+        });
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Atomic model" }));
+        fireEvent.click(await screen.findByText("import model (#7) · 5ni1.cif", { selector: "li" }));
+
+        await waitFor(() => {
+            expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-atoms", "4579");
+        });
+        expect(serviceMocks.fetchAtomicModelForVolume).toHaveBeenCalledWith(1, 2, "volumeOutput", 1, {
+            protocolId: "7", outputName: "outputPdb", itemId: null,
+        });
+        expect(screen.getByText("4,579 atoms in 4 chains.")).toBeInTheDocument();
+        // Most atoms outside the box of a map without origin: the user is told why
+        expect(screen.getByText(/Only 30% of the atoms fall inside the box of the map: the map has no origin stored/)).toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole("button", { name: "sticks" }));
+        fireEvent.click(screen.getByRole("button", { name: "element" }));
+        expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-style", "sticks/element");
     });
 
     it("shows the angular distribution of the particles refined with the map", async () => {
