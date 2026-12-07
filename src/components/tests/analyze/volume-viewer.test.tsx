@@ -664,9 +664,13 @@ describe("VolumeViewer", () => {
         await screen.findByTestId("mock-mesh-volume");
         serviceMocks.fetchVolumeSliceObjectUrl.mockClear();
         const surfaceCalls = serviceMocks.getVolumeSurfaceMesh.mock.calls.length;
+        fireEvent.click(screen.getByRole("button", { name: "Clipping & slices" }));
         fireEvent.click(screen.getByRole("button", { name: "Show X clipping slices" }));
         await waitFor(() => expect(serviceMocks.fetchVolumeSliceObjectUrl).toHaveBeenCalledTimes(2));
         expect(serviceMocks.fetchVolumeSliceObjectUrl.mock.calls.map(call => call[5].axis)).toEqual(["x", "x"]);
+        // Closed again, the section still says the slices are on
+        fireEvent.click(screen.getByRole("button", { name: "Clipping & slices" }));
+        expect(screen.getByText("slices shown")).toBeInTheDocument();
         expect(serviceMocks.getVolumeSurfaceMesh).toHaveBeenCalledTimes(surfaceCalls);
         expect(serviceMocks.getVolumeData3d).not.toHaveBeenCalled();
     });
@@ -706,6 +710,8 @@ describe("VolumeViewer", () => {
                 serviceMocks
                     .getVolumeSurfaceMesh
                     .mock.calls.length;
+
+            fireEvent.click(screen.getByRole("button", { name: "Clipping & slices" }));
 
             fireEvent.change(
                 screen.getByRole(

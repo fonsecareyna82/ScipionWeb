@@ -24,3 +24,10 @@ it("sizes the real plot area, uses Plotly 3 titles and changes scale without ref
   unmount();
   expect(disconnect).toHaveBeenCalledOnce();
 });
+
+it("marks the surface contour with a line and says what it is", () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  render(<VolumeHistogramPlot data={{ x: [0.5], y: [12], width: [1] }} range={[0, 1]} marker={{ value: 0.3, label: "Surface contour: 0.3" }} />);
+  expect(plot.mock.lastCall?.[0].layout.shapes).toEqual([expect.objectContaining({ type: "line", x0: 0.3, x1: 0.3 })]);
+  expect(screen.getByText("Surface contour: 0.3")).toBeInTheDocument();
+});

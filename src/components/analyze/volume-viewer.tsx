@@ -2975,7 +2975,7 @@ export default function VolumeViewer({
                   sx={{
                     flex: 1,
                     minHeight: 0,
-                    display: rightTab === "hist" ? "flex" : "block",
+                    display: "block",
                     flexDirection: "column",
                     overflowY: "auto",
                     overflowX: "hidden",
@@ -3737,6 +3737,13 @@ export default function VolumeViewer({
 
                       <Divider />
 
+                      <CollapsibleSection
+                        title="Clipping & slices"
+                        summary={[
+                          clippedVolumePercent3d < 100 ? `${clippedVolumePercent3d}% visible` : "",
+                          (["x", "y", "z"] as VolumeAxis[]).some((axis) => slicePlanes3d[axis]) ? "slices shown" : "",
+                        ].filter(Boolean).join(" · ")}
+                      >
                           <VolumeClippingControls
                             bounds={clipBounds3d}
                             dims={dims}
@@ -3752,6 +3759,7 @@ export default function VolumeViewer({
                           />
                           {usesSurfaceMesh3d && clippingSlices.loading && <Typography role="status" variant="caption">Loading clipping slices…</Typography>}
                           {usesSurfaceMesh3d && clippingSlices.error && <Box role="alert"><Typography variant="caption" color="error">{clippingSlices.error}</Typography><Button size="small" onClick={clippingSlices.retry}>Retry slices</Button></Box>}
+                      </CollapsibleSection>
 
                       <Divider />
 
@@ -3947,11 +3955,7 @@ export default function VolumeViewer({
                   )}
 
                   {rightTab === "hist" && (
-                    <Box sx={{ display: "flex", flexDirection: "column", minHeight: 0, flex: 1 }}>
-                      <Typography variant="caption" color="text.secondary">
-                        Intensity histogram
-                      </Typography>
-
+                    <Box sx={{ display: "flex", flexDirection: "column", ml: 1, mt: 0.5 }}>
                       {selectedId == null ? (
                         <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
                           Select a volume to see the histogram.
@@ -3966,7 +3970,15 @@ export default function VolumeViewer({
                           {histError}
                         </Typography>
                       ) : histogramPlotData ? (
-                        <VolumeHistogramPlot data={histogramPlotData} range={histogramLevelRange} />
+                        <VolumeHistogramPlot
+                          data={histogramPlotData}
+                          range={histogramLevelRange}
+                          marker={
+                            viewMode === "map3d" && usesSurfaceMesh3d && surfaceResolvedLevel != null
+                              ? { value: surfaceResolvedLevel, label: `Surface contour: ${formatSci(surfaceResolvedLevel)}` }
+                              : null
+                          }
+                        />
                       ) : (
                         <Typography variant="caption" color="text.secondary" sx={{ mt: 1 }}>
                           No histogram data.
@@ -4044,8 +4056,8 @@ function VolumeClippingControls({
     <Box sx={{ display: "flex", flexDirection: "column", gap: 1, ml: 1.5, mr: 0.5, mt: 0.5 }}>
       <Box sx={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 1 }}>
         <Box sx={{ display: "inline-flex", alignItems: "center", gap: 0.5 }}>
-          <SectionTitle title="Clipping & slices" />
-          <IconButton size="small" onClick={onHelp("clipping3d")}>
+          <Typography variant="caption" color="text.secondary">How to clip</Typography>
+          <IconButton size="small" aria-label="Clipping help" onClick={onHelp("clipping3d")}>
             <HelpCircle size={14} />
           </IconButton>
         </Box>
@@ -6729,25 +6741,33 @@ function SurfaceColorRow({
 // A group of options that is seldom changed: closed until its title is clicked
 function CollapsibleSection({
   title,
+  summary = "",
   defaultOpen = false,
   children,
 }: {
   title: string;
+  /** Said next to the closed title, so what is active is not hidden */
+  summary?: string;
   defaultOpen?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
     <>
-      <Button
-        size="small"
-        onClick={() => setOpen((value) => !value)}
-        aria-expanded={open}
-        startIcon={open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-        sx={{ justifyContent: "flex-start", textTransform: "none", color: "text.primary", fontWeight: 600, px: 0.5 }}
-      >
-        {title}
-      </Button>
+      <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+        <Button
+          size="small"
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+          startIcon={open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+          sx={{ justifyContent: "flex-start", textTransform: "none", color: "text.primary", fontWeight: 600, px: 0.5 }}
+        >
+          {title}
+        </Button>
+        {!open && summary && (
+          <Typography color="primary" sx={{ fontSize: 13.5 }}>{summary}</Typography>
+        )}
+      </Box>
       {open && <Box sx={{ display: "flex", flexDirection: "column", gap: 1.25 }}>{children}</Box>}
     </>
   );
