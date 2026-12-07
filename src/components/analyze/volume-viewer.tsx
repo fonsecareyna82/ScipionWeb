@@ -6201,7 +6201,6 @@ function AtomicModelControls({
   const notes: string[] = [];
   if (modelsError) notes.push(modelsError);
   else if (error) notes.push(error);
-  else if (models && models.length === 0) notes.push("There are no atomic models in this project.");
   else if (loading) notes.push("Reading the atomic model…");
   else if (modelKey && data) {
     const chains = data.chains.length;
