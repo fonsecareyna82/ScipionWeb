@@ -6694,8 +6694,11 @@ function AtomicModelControls({
                   ? "Type the number of the hinge residue."
                   : "Type the first and last residues (the first not after the last)."
                 : partChoice.kind === "hinge"
-                  ? `Drag to turn chain ${data.chains[partChoice.chain] ?? ""} ${partChoice.side} residue ${partChoice.hinge} about it.`
-                  : "Drag to turn it, shift + drag to shift it."}
+                  ? `The part of chain ${data.chains[partChoice.chain] ?? ""} ${partChoice.side} residue ${partChoice.hinge} is shown solid, the rest faded; ` +
+                    "drag in the view to turn it about the yellow ball."
+                  : partChoice.kind === "model"
+                    ? "Drag in the view to turn the model, shift + drag to shift it."
+                    : "The part that will move is shown solid, the rest faded; drag in the view to turn it, shift + drag to shift it."}
             </Typography>
           )}
           {moveEnabled && joins.length > 0 && (

@@ -571,6 +571,30 @@ function toQuaternionTuple(values: number[]): [number, number, number, number] {
     return [values[0] ?? 0, values[1] ?? 0, values[2] ?? 0, values[3] ?? 1];
 }
 
+/** Makes the atoms of an object see-through and grey-ish: the part of the model that will not move. */
+function dimAtomicObject(object: THREE.Object3D) {
+    object.traverse((child) => {
+        const material = (child as THREE.Mesh).material as THREE.MeshPhongMaterial | undefined;
+        if (!material || Array.isArray(material)) return;
+        material.transparent = true;
+        material.opacity = 0.25;
+        material.depthWrite = false;
+        material.needsUpdate = true;
+    });
+}
+
+/** A yellow ball where a hinge turns (map voxels), 1.5 Å across. */
+function buildHingeMarker(pivot: THREE.Vector3, frame: NonNullable<ReturnType<typeof meshVoxelFrame>>, samplingRate: number) {
+    const radius = (1.5 / Math.max(1e-6, samplingRate)) * frame.ratio[0] / frame.scale;
+    const marker = new THREE.Mesh(
+        new THREE.SphereGeometry(radius, 16, 12),
+        new THREE.MeshPhongMaterial({ color: 0xffd400, emissive: 0x554400 }),
+    );
+    marker.name = "hinge-marker";
+    marker.position.copy(pivot.clone().applyMatrix4(voxelFrameMatrix(frame)));
+    return marker;
+}
+
 function rotateObjectInScreenSpace(
     object: THREE.Object3D,
     camera: THREE.Camera,
@@ -953,7 +977,7 @@ export default function MeshVolumeView({
     useEffect(() => {
         liveMoveRef.current = IDENTITY_ATOMIC_MOVE;
         applyAtomicRef.current();
-    }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy, atomicMoveSteps, atomicMovePart]);
+    }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy, atomicMoveSteps, atomicMovePart, atomicMoveEnabled]);
 
     useEffect(() => {
         const host = hostRef.current;
@@ -1530,10 +1554,16 @@ export default function MeshVolumeView({
                     } else {
                         // Links with an atom on each side stay with the rest until the drag ends
                         const inPart = (atom: number) => atomInPart(atomic, atom, part);
-                        atoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
-                            (first, second) => !(inPart(first) && inPart(second))));
+                        const rest = buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
+                            (first, second) => !(inPart(first) && inPart(second)));
+                        // While moving, what stays is dimmed so the part the drag moves stands out
+                        if (atomicMoveEnabledRef.current) dimAtomicObject(rest);
+                        atoms.add(rest);
                         draggedAtoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
                             (first, second) => inPart(first) && inPart(second)));
+                        if (atomicMoveEnabledRef.current && part.kind === "hinge") {
+                            atoms.add(buildHingeMarker(atomicPartPivot(moved, part), frame, atomic.samplingRate));
+                        }
                     }
                 }
                 requestRender();
