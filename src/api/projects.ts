@@ -3529,6 +3529,52 @@ export interface AtomicModelMove {
   }[];
 }
 
+/** The rigid move (map voxels) that fits a part of an atomic model into the map, from where it was placed. */
+export interface AtomicModelMapFit {
+  rotation: number[];
+  translation: [number, number, number];
+  before: { density: number; inside: number | null };
+  after: { density: number; inside: number | null };
+  atoms: number;
+  turnOnly: boolean;
+  angle: number;
+  shift: number;
+  shiftAngstrom: number;
+}
+
+export type AtomicModelPartRef = { chain?: string; first?: number; last?: number; hinge?: number; side?: "after" | "before" };
+
+/** Fits a part of an atomic model into the map from where it was placed by hand (after the steps); nothing is saved. */
+export async function fitAtomicModelToMap(
+  projectId: Id,
+  protocolId: Id,
+  outputName: string,
+  volumeId: Id,
+  model: { protocolId: string; outputName: string; itemId?: string | null },
+  steps: NonNullable<AtomicModelMove["steps"]>,
+  part: AtomicModelPartRef,
+  level: number | null,
+): Promise<AtomicModelMapFit> {
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}` +
+      `/outputs/${encodeURIComponent(outputName)}/volumes/${encodeURIComponent(String(volumeId))}/atomic-model/fit-to-map`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modelProtocolId: model.protocolId,
+        modelOutputName: model.outputName,
+        modelItemId: model.itemId || null,
+        steps,
+        ...part,
+        level: level != null && Number.isFinite(level) ? level : null,
+      }),
+    },
+  );
+  if (!res.ok) throw await toApiError(res, "The model could not be fitted into the map");
+  return (await safeJson<AtomicModelMapFit>(res)) as AtomicModelMapFit;
+}
+
 /** Saves an atomic model moved by hand over a map as a new model of the project (a new run). */
 export async function saveAtomicModelFit(
   projectId: Id,

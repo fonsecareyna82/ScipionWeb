@@ -15,6 +15,7 @@ const serviceMocks = vi.hoisted(() => ({
     fetchProjectAtomicModels: vi.fn(),
     fetchAtomicModelForVolume: vi.fn(),
     saveAtomicModelFit: vi.fn(),
+    fitAtomicModelToMap: vi.fn(),
 }));
 
 beforeAll(() => {
@@ -1018,6 +1019,59 @@ describe("VolumeViewer", () => {
 
         fireEvent.click(screen.getByRole("button", { name: "Reset" }));
         expect(steps()).toEqual([]);
+    });
+
+    it("fits the part chosen into the map from where it was placed, as one more move", async () => {
+        serviceMocks.fetchProjectAtomicModels.mockResolvedValue([
+            { protocolId: "7", protocolLabel: "import model", outputName: "outputPdb", itemId: null, fileName: "5ni1.cif" },
+        ]);
+        serviceMocks.fetchAtomicModelForVolume.mockResolvedValue({
+            atomCount: 10, modelCount: 1, chains: ["A", "B"], positions: [0, 0, 0, 1, 1, 1], elements: ["C", "C"],
+            chainIndex: [0, 1], residueNumbers: [1, 1], residueNames: ["ALA", "ALA"], atomNames: ["CA", "CA"],
+            hetero: [0, 0], bonds: [], bondsOmitted: false, backbone: [], insideFraction: 1, samplingRate: 1,
+            originShifts: [0, 0, 0], originStored: true, mapDims: [100, 100, 100],
+        });
+        serviceMocks.fitAtomicModelToMap.mockResolvedValueOnce({
+            rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], translation: [0.5, 0, 0], before: { density: 0.2, inside: 0.4 },
+            after: { density: 0.6, inside: 0.9 }, atoms: 10, turnOnly: false, angle: 0, shift: 0.5, shiftAngstrom: 0.5,
+        }).mockResolvedValueOnce({
+            rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], translation: [0, 0, 0], before: { density: 0.6, inside: 0.9 },
+            after: { density: 0.6, inside: 0.9 }, atoms: 10, turnOnly: false, angle: 0, shift: 0, shiftAngstrom: 0,
+        });
+        render(
+            <VolumeViewer
+                projectId={1}
+                protocolId={2}
+                outputName="volumeOutput"
+                pointerClass="SetOfVolumes"
+                initialAtomicModel={{ protocolId: "7", outputName: "outputPdb", itemId: null }}
+            />,
+        );
+        await waitFor(() => {
+            expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-atoms", "10");
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Overlays" }));
+        fireEvent.click(await screen.findByRole("checkbox", { name: "Move the atomic model" }));
+        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
+        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Part of the model to move" }));
+        fireEvent.click(await screen.findByText("One chain", { selector: "li" }));
+
+        fireEvent.click(screen.getByRole("button", { name: "Fit to map" }));
+        expect(await screen.findByText(/Fit to map: turned 0.0° and shifted 0.5 Å; atoms inside the surface 40% → 90%/)).toBeInTheDocument();
+        const call = serviceMocks.fitAtomicModelToMap.mock.calls[0];
+        expect(call.slice(0, 5)).toEqual([1, 2, "volumeOutput", 1, { protocolId: "7", outputName: "outputPdb", itemId: null }]);
+        // The moves made so far, and the part chosen (chain A)
+        expect(call[5]).toEqual([{ rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [2, 0, 0] }]);
+        expect(call[6]).toEqual({ chain: "A" });
+        const steps = () => JSON.parse(screen.getByTestId("mock-mesh-volume").getAttribute("data-atomic-steps") ?? "[]");
+        expect(steps()).toEqual(["model", "chain"]);
+
+        // Already fitted: nothing more is added
+        fireEvent.click(screen.getByRole("button", { name: "Fit to map" }));
+        expect(await screen.findByText("Fit to map: it already sits where the density is highest nearby.")).toBeInTheDocument();
+        expect(steps()).toEqual(["model", "chain"]);
+        fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+        expect(steps()).toEqual(["model"]);
     });
 
     it("shows the angular distribution of the particles refined with the map", async () => {

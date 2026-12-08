@@ -99,7 +99,7 @@ export type ProtocolViewerActionResponse = {
 // src/services/ProjectService.ts
 
 import { loadWorkflowPayload } from "@/api/projects";
-import type { AngularDistribution, AtomicModelAlone, AtomicModelForMap, AtomicModelMove, OutputAtomicModel, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, AtomicModelAlone, AtomicModelForMap, AtomicModelMapFit, AtomicModelMove, AtomicModelPartRef, OutputAtomicModel, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, UploadedFile, UploadOptions, VolumeSurfaceColorSource } from "@/api/projects";
 
 
 export type AuthenticatedRequestOptions = {
@@ -2659,6 +2659,16 @@ export interface ProjectService<
     volumeId: Id,
     model: { protocolId: string; outputName: string; itemId?: string | null },
   ): Promise<AtomicModelForMap>;
+  fitAtomicModelToMap?(
+    projectId: Id,
+    protocolId: Id,
+    outputName: string,
+    volumeId: Id,
+    model: { protocolId: string; outputName: string; itemId?: string | null },
+    steps: NonNullable<AtomicModelMove["steps"]>,
+    part: AtomicModelPartRef,
+    level: number | null,
+  ): Promise<AtomicModelMapFit>;
   saveAtomicModelFit?(
     projectId: Id,
     protocolId: Id,

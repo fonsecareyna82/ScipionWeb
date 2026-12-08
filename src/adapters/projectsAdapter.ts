@@ -655,6 +655,16 @@ const defaultService: ProjectService = {
     volumeId: Id,
     model: { protocolId: string; outputName: string; itemId?: string | null },
   ) => api.fetchAtomicModelForVolume(toId(projectId), toId(protocolId), outputName, volumeId, model),
+  fitAtomicModelToMap: (
+    projectId: Id,
+    protocolId: Id,
+    outputName: string,
+    volumeId: Id,
+    model: { protocolId: string; outputName: string; itemId?: string | null },
+    steps: NonNullable<api.AtomicModelMove["steps"]>,
+    part: api.AtomicModelPartRef,
+    level: number | null,
+  ) => api.fitAtomicModelToMap(toId(projectId), toId(protocolId), outputName, volumeId, model, steps, part, level),
   saveAtomicModelFit: (
     projectId: Id,
     protocolId: Id,

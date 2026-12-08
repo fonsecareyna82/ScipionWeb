@@ -51,7 +51,7 @@ import {
   touchCachedEntry,
 } from "./lru-object-cache";
 import type { VolumeSurfaceMesh } from "@/services/ProjectService";
-import type { AngularDistribution, AtomicModelForMap, AtomicModelMove, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, AtomicModelForMap, AtomicModelMove, AtomicModelPartRef, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import AtomicBFactorLegend from "./atomic-bfactor-legend";
@@ -271,7 +271,8 @@ const HELP_TEXT: Record<string, HelpEntry> = {
       ["Drag", "turns what moves about its centre (a hinge about its residue)."],
       ["Shift + drag", "shifts it."],
       ["Right drag and wheel", "still move and zoom the view."],
-      ["Undo / Reset", "take back the last move, or all of them."],
+      ["Fit to map", "after placing it by hand, moves what is chosen to where its atoms sit on the highest density nearby (a hinge only turns). Place it roughly first: it finds the nearest fit, not one far away."],
+      ["Undo / Reset", "take back the last move (also a fit), or all of them."],
       ["Save as new model", "writes the moved model as a new run of the project, linked to this map."],
     ],
     note: "The original model is never changed.",
@@ -823,6 +824,7 @@ export default function VolumeViewer({
     return atomicPartJoins({ ...atomicData, positions: movedAtomPositions(atomicData, atomicSteps) }, atomicMovePart);
   }, [atomicData, atomicMovePart, atomicSteps]);
   const [atomicFitSaving, setAtomicFitSaving] = useState(false);
+  const [atomicMapFitting, setAtomicMapFitting] = useState(false);
   const [atomicFitMessage, setAtomicFitMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }>({
     representation: "backbone",
@@ -856,6 +858,7 @@ export default function VolumeViewer({
     setAtomicData(null);
     setAtomicError(null);
     setAtomicSteps([]);
+    setAtomicMapFitting(false);
     setAtomicMoveEnabled(false);
     setAtomicPartChoice(DEFAULT_ATOMIC_PART_CHOICE);
     setAtomicFitMessage(null);
@@ -2401,6 +2404,44 @@ export default function VolumeViewer({
     return x.length > 0 ? { x, y, width } : null;
   }, [histogram, histogramLevelRange]);
 
+
+  const fitAtomicToMap = useCallback(async () => {
+    const model = (atomicModels ?? []).find((item) => atomicModelKey(item) === atomicKey);
+    if (!model || !atomicData || !atomicMovePart || selectedId == null || typeof svc?.fitAtomicModelToMap !== "function") return;
+    const part = atomicMovePart;
+    setAtomicMapFitting(true);
+    setAtomicFitMessage(null);
+    try {
+      const fit = await svc.fitAtomicModelToMap(
+        projectId,
+        protocolId,
+        outputName,
+        selectedId,
+        { protocolId: model.protocolId, outputName: model.outputName, itemId: model.itemId },
+        atomicFitRequest(atomicSteps, atomicData.chains).steps ?? [],
+        atomicPartRef(part, atomicData.chains),
+        surfaceLevel3d ?? surfaceMesh?.level ?? null,
+      );
+      const move = { rotation: fit.rotation, translation: fit.translation };
+      if (isIdentityAtomicMove(move) || fit.after.density <= fit.before.density) {
+        setAtomicFitMessage({ text: "Fit to map: it already sits where the density is highest nearby.", error: false });
+        return;
+      }
+      setAtomicSteps((steps) => [...steps, { part, move }]);
+      const inside = fit.before.inside != null && fit.after.inside != null
+        ? `; atoms inside the surface ${Math.round(fit.before.inside * 100)}% → ${Math.round(fit.after.inside * 100)}%`
+        : "";
+      setAtomicFitMessage({
+        text: `Fit to map: turned ${fit.angle.toFixed(1)}° and shifted ${fit.shiftAngstrom.toFixed(1)} Å` +
+          `${inside}; average density at the atoms ${fit.before.density.toPrecision(3)} → ${fit.after.density.toPrecision(3)}. Undo takes it back.`,
+        error: false,
+      });
+    } catch (error: any) {
+      setAtomicFitMessage({ text: error?.message || "The model could not be fitted into the map", error: true });
+    } finally {
+      setAtomicMapFitting(false);
+    }
+  }, [atomicModels, atomicKey, atomicData, atomicMovePart, selectedId, svc, projectId, protocolId, outputName, atomicSteps, surfaceLevel3d, surfaceMesh?.level]);
 
   const surfaceLevelValue = useMemo(() => {
     return (
@@ -4178,6 +4219,9 @@ export default function VolumeViewer({
                               onUndo={() => setAtomicSteps((steps) => steps.slice(0, -1))}
                               onReset={() => setAtomicSteps([])}
                               canSave={typeof svc?.saveAtomicModelFit === "function"}
+                              canFit={typeof svc?.fitAtomicModelToMap === "function" && atomicMovePart != null}
+                              fitting={atomicMapFitting}
+                              onFit={fitAtomicToMap}
                               saving={atomicFitSaving}
                               saveMessage={atomicFitMessage}
                               onSave={saveAtomicFit}
@@ -6507,6 +6551,15 @@ function chainResidueRange(data: AtomicModelForMap, chain: number): [number, num
   return Number.isFinite(first) ? [first, last] : null;
 }
 
+/** The part (chain by name) as the API takes it. */
+function atomicPartRef(part: AtomicMovePart, chains: string[]): AtomicModelPartRef {
+  if (part.kind === "model") return {};
+  const chain = chains[part.chain] ?? String(part.chain);
+  if (part.kind === "chain") return { chain };
+  if (part.kind === "residues") return { chain, first: part.first, last: part.last };
+  return { chain, hinge: part.hinge, side: part.side };
+}
+
 /** What the API is sent: the moves made, in order, each with the part it moved (chains by name). */
 function atomicFitRequest(steps: AtomicMoveStep[], chains: string[]): AtomicModelMove {
   return {
@@ -6552,6 +6605,9 @@ function AtomicModelControls({
   saving,
   saveMessage,
   onSave,
+  canFit,
+  fitting,
+  onFit,
 }: {
   models: ProjectAtomicModel[] | null;
   modelsError: string | null;
@@ -6577,6 +6633,9 @@ function AtomicModelControls({
   saving: boolean;
   saveMessage: { text: string; error: boolean } | null;
   onSave: (name: string) => void;
+  canFit: boolean;
+  fitting: boolean;
+  onFit: () => void;
 }) {
   const [naming, setNaming] = useState(false);
   const [fitName, setFitName] = useState("fitted model");
@@ -6710,6 +6769,17 @@ function AtomicModelControls({
           )}
           {(moveEnabled || moved) && (
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+              {moveEnabled && (
+                <Button
+                  size="small"
+                  variant="outlined"
+                  disabled={!canFit || fitting || saving}
+                  onClick={onFit}
+                  sx={{ fontSize: 13.5, textTransform: "none" }}
+                >
+                  {fitting ? "Fitting…" : "Fit to map"}
+                </Button>
+              )}
               <Button size="small" variant="outlined" disabled={!canUndo || saving} onClick={onUndo} sx={{ fontSize: 13.5, textTransform: "none" }}>
                 Undo
               </Button>
