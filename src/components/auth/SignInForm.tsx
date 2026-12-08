@@ -6,7 +6,8 @@ import Input from "../form/input/InputField";
 import Checkbox from "../form/input/Checkbox";
 import Button from "../ui/button/Button";
 import {
-  listSignInProviders, login, passwordResetAvailable, signInWithProviderUrl, type SignInProvider,
+  listSignInProviders, login, passwordResetAvailable, rememberSignInChoice, signInWithProviderUrl,
+  type SignInProvider,
 } from "../../api/auth";
 
 export default function SignInForm() {
@@ -37,7 +38,7 @@ export default function SignInForm() {
     setError("");
 
     try {
-      await login(email, password);
+      await login(email, password, isChecked);
       navigate("/home");
     } catch (err: any) {
       let errorMessage = "Unexpected error during login";
@@ -75,6 +76,7 @@ export default function SignInForm() {
                 <a
                   key={provider.key}
                   href={signInWithProviderUrl(provider.key)}
+                  onClick={() => rememberSignInChoice(isChecked)}
                   className="flex w-full items-center justify-center rounded-lg border border-gray-300 bg-white px-4 py-3 text-[15px] font-medium text-gray-800 hover:bg-gray-50 dark:border-gray-700 dark:bg-white/[0.03] dark:text-white/90 dark:hover:bg-white/[0.06]"
                 >
                   Sign in with {provider.label}
@@ -126,11 +128,8 @@ export default function SignInForm() {
                 </div>
               </div>
               <div className="flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <Checkbox checked={isChecked} onChange={setIsChecked} />
-                  <span className="block font-normal text-gray-700 text-theme-sm dark:text-gray-400">
-                    Keep me logged in
-                  </span>
+                <div title="Not ticked, you are signed out when the browser is closed">
+                  <Checkbox checked={isChecked} onChange={setIsChecked} label="Keep me logged in" />
                 </div>
                 {canReset && (
                   <Link

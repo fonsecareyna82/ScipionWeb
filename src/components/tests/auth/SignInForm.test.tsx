@@ -9,6 +9,7 @@ const mockNavigate = vi.fn();
 
 vi.mock("@/api/auth", () => ({
   login: vi.fn(),
+  rememberSignInChoice: vi.fn(),
   passwordResetAvailable: vi.fn().mockResolvedValue(true),
   listSignInProviders: vi.fn().mockResolvedValue([]),
   signInWithProviderUrl: (key: string) => `/api/auth/oidc/${key}/start?returnTo=x`,
@@ -43,13 +44,15 @@ vi.mock("@/components/form/input/InputField", () => ({
 }));
 
 vi.mock("@/components/form/input/Checkbox", () => ({
-  default: ({ checked, onChange }: any) => (
-    <input
-      aria-label="Keep me logged in"
-      type="checkbox"
-      checked={checked}
-      onChange={(e) => onChange(e.target.checked)}
-    />
+  default: ({ checked, onChange, label }: any) => (
+    <label>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
+      {label}
+    </label>
   ),
 }));
 
@@ -118,10 +121,23 @@ describe("SignInForm", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
-      expect(login).toHaveBeenCalledWith("user@example.com", "secret123");
+      expect(login).toHaveBeenCalledWith("user@example.com", "secret123", false);
     });
 
     expect(mockNavigate).toHaveBeenCalledWith("/home");
+  });
+
+  it("keeps the session when 'Keep me logged in' is ticked, by its text too", async () => {
+    vi.mocked(login).mockResolvedValue(undefined as any);
+    renderComponent();
+
+    fireEvent.click(screen.getByText("Keep me logged in"));
+    expect(screen.getByRole("checkbox", { name: "Keep me logged in" })).toBeChecked();
+    fireEvent.change(screen.getByPlaceholderText("info@gmail.com"), { target: { value: "user@example.com" } });
+    fireEvent.change(screen.getByPlaceholderText("Enter your password"), { target: { value: "secret123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => expect(login).toHaveBeenCalledWith("user@example.com", "secret123", true));
   });
 
   it("shows a friendly message for invalid credentials", async () => {

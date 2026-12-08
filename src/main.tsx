@@ -16,6 +16,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { AppMuiThemeProvider } from "./theme/AppMuiThemeProvider";
 import { ProcessingProvider } from "@/hooks/useProcessingPlugins";
 import "./r3f-jsx";
+import { endSessionIfBrowserWasClosed } from "./api/auth";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -26,7 +27,8 @@ const queryClient = new QueryClient({
   },
 });
 
-createRoot(document.getElementById("root")!).render(
+// A session not to be kept ends with the browser: checked before any page asks for data
+void endSessionIfBrowserWasClosed().catch(() => undefined).finally(() => createRoot(document.getElementById("root")!).render(
   <QueryClientProvider client={queryClient}>
     <ProcessingProvider>
       <ThemeProvider>
@@ -40,4 +42,4 @@ createRoot(document.getElementById("root")!).render(
       </ThemeProvider>
     </ProcessingProvider>
   </QueryClientProvider>
-);
+));

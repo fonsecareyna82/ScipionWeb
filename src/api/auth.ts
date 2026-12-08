@@ -30,7 +30,7 @@ export interface UserCreatePayload {
 /**
  * User login - stores access and refresh tokens
  */
-export async function login(email: string, password: string) {
+export async function login(email: string, password: string, keepSignedIn = false) {
   const res = await fetch(`${BASE_URL}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -52,6 +52,7 @@ export async function login(email: string, password: string) {
   }
   // A password session has no institution to sign out of
   localStorage.removeItem("signOutUrl");
+  rememberSignInChoice(keepSignedIn);
   forgetCurrentUser();
 
   return data;
@@ -93,6 +94,8 @@ export async function exchangeSignInCode(code: string) {
   if (data.refreshToken) localStorage.setItem("refreshToken", data.refreshToken);
   if (data.signOutUrl) localStorage.setItem(SIGN_OUT_URL_KEY, data.signOutUrl);
   else localStorage.removeItem(SIGN_OUT_URL_KEY);
+  // "Keep me logged in" was chosen before leaving for the institution's page
+  markSignedInHere();
   forgetCurrentUser();
   return data;
 }
@@ -204,8 +207,75 @@ export function logout(): string | null {
   localStorage.removeItem("accessToken");
   localStorage.removeItem("refreshToken");
   localStorage.removeItem(SIGN_OUT_URL_KEY);
+  localStorage.removeItem(KEEP_SIGNED_IN_KEY);
+  try { sessionStorage.removeItem(TAB_SIGNED_IN_KEY); } catch { /* no session storage */ }
   forgetCurrentUser();
   return signOutUrl;
+}
+
+// "Keep me logged in" ----------------------------------------------------------------------------------------
+// Ticked, the session outlives the browser. Not ticked, it ends when the browser is closed: a tab opened
+// later finds no other open tab of this session and signs out. A session from before this choice existed is
+// kept, as it always was.
+
+const KEEP_SIGNED_IN_KEY = "keepSignedIn";
+const TAB_SIGNED_IN_KEY = "signedInInThisTab";
+const SESSION_CHANNEL = "scipionweb-session";
+const OTHER_TABS_WAIT_MS = 300;
+
+function markSignedInHere() {
+  try { sessionStorage.setItem(TAB_SIGNED_IN_KEY, "1"); } catch { /* no session storage */ }
+  answerOtherTabs();
+}
+
+/** Whether to keep the session after the browser is closed; set before signing in (also with an institution). */
+export function rememberSignInChoice(keepSignedIn: boolean) {
+  localStorage.setItem(KEEP_SIGNED_IN_KEY, keepSignedIn ? "1" : "0");
+  markSignedInHere();
+}
+
+function signedInHere(): boolean {
+  try { return sessionStorage.getItem(TAB_SIGNED_IN_KEY) === "1"; } catch { return false; }
+}
+
+let sessionChannel: BroadcastChannel | null = null;
+
+/** A tab of the session tells a new tab that the browser was not closed. */
+function answerOtherTabs() {
+  if (sessionChannel || typeof BroadcastChannel === "undefined") return;
+  sessionChannel = new BroadcastChannel(SESSION_CHANNEL);
+  sessionChannel.onmessage = (event) => {
+    if (event.data === "anyone signed in?" && signedInHere()) sessionChannel?.postMessage("signed in");
+  };
+}
+
+function anotherTabIsSignedIn(): Promise<boolean> {
+  if (typeof BroadcastChannel === "undefined") return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const channel = new BroadcastChannel(SESSION_CHANNEL);
+    const done = (answer: boolean) => {
+      clearTimeout(timer);
+      channel.close();
+      resolve(answer);
+    };
+    const timer = setTimeout(() => done(false), OTHER_TABS_WAIT_MS);
+    channel.onmessage = (event) => {
+      if (event.data === "signed in") done(true);
+    };
+    channel.postMessage("anyone signed in?");
+  });
+}
+
+/** On opening the app: signs out a session that was not to be kept if the browser was closed since. */
+export async function endSessionIfBrowserWasClosed(): Promise<void> {
+  answerOtherTabs();
+  if (!getAccessToken() && !getRefreshToken()) return;
+  if (localStorage.getItem(KEEP_SIGNED_IN_KEY) !== "0" || signedInHere()) return;
+  if (await anotherTabIsSignedIn()) {
+    markSignedInHere();
+    return;
+  }
+  logout();
 }
 
 /**
