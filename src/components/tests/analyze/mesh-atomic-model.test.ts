@@ -5,6 +5,8 @@ import {
     atomicModelCentre,
     atomicMoveFrameMatrix,
     atomicBFactorRange,
+    composeAtomicMoves,
+    movedAtomPositions,
     buildAtomicModelObject,
     frameShiftToVoxels,
     isIdentityAtomicMove,
@@ -119,5 +121,27 @@ describe("atomic model in the 3D view", () => {
         // A shift on screen in the frame of the surface comes back in voxels
         const back = frameShiftToVoxels(new THREE.Vector3(10, 0, 0).applyMatrix4(new THREE.Matrix4().makeScale(0.5 / 25, 0.5 / 25, 0.5 / 25)), frame);
         expect(back.x).toBeCloseTo(10);
+    });
+
+    it("moves each chain by its own move and draws only the links asked for", () => {
+        const twoChains = { ...model, chainIndex: [0, 0, 0, 1] };
+        const shiftB = shiftAtomicMove(IDENTITY_ATOMIC_MOVE, new THREE.Vector3(0, 0, 5));
+        const moved = movedAtomPositions(twoChains, [IDENTITY_ATOMIC_MOVE, shiftB]);
+        expect(Array.from(moved)).toEqual([10, 10, 10, 13.8, 10, 10, 13.8, 13.8, 10, 60, 60, 65].map(Math.fround));
+        expect(movedAtomPositions(twoChains, [])).toBe(twoChains.positions);
+        expect(atomicModelCentre({ positions: moved, chainIndex: twoChains.chainIndex }, 1).toArray()).toEqual([60, 60, 65]);
+
+        const turn = turnAtomicMove(IDENTITY_ATOMIC_MOVE, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2), new THREE.Vector3());
+        const both = composeAtomicMoves(shiftB, turn);
+        expect(both.translation.map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, 0, 5]);
+        expect(both.rotation.map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, -1, 0, 1, 0, 0, 0, 0, 1]);
+
+        const frame = meshVoxelFrame(mesh)!;
+        const style = { representation: "sticks" as const, colorBy: "chain" as const };
+        const all = buildAtomicModelObject(twoChains, frame, style);
+        const first = buildAtomicModelObject(twoChains, frame, style, [], (a, b) => a === 0 && b === 1);
+        expect((all.children[0] as THREE.InstancedMesh).count).toBe(4);
+        expect((first.children[0] as THREE.InstancedMesh).count).toBe(2);
+        expect(buildAtomicModelObject(twoChains, frame, style, [], () => false).children).toHaveLength(0);
     });
 });

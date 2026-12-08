@@ -51,11 +51,11 @@ import {
   touchCachedEntry,
 } from "./lru-object-cache";
 import type { VolumeSurfaceMesh } from "@/services/ProjectService";
-import type { AngularDistribution, AtomicModelForMap, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
+import type { AngularDistribution, AtomicModelForMap, AtomicModelMove, ProjectAtomicModel, ProjectionAlignedSet, ProjectVolumeOutput, VolumeSurfaceColorSource } from "@/api/projects";
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import AtomicBFactorLegend from "./atomic-bfactor-legend";
-import { IDENTITY_ATOMIC_MOVE, isIdentityAtomicMove, type AtomicMove } from "./atomic-model-render";
+import { IDENTITY_ATOMIC_MOVE, isIdentityAtomicMove, type AtomicChainMoves } from "./atomic-model-render";
 import {
   MAX_DRAWN_BONDS,
   clampNormalized,
@@ -258,8 +258,9 @@ const HELP_TEXT: Record<string, HelpEntry> = {
     title: "Move by hand",
     text: "Fit the model into the map yourself.",
     options: [
-      ["Drag", "turns the model about its centre."],
-      ["Shift + drag", "shifts the model."],
+      ["Move", "the whole model, or one of its chains (the others stay where they are)."],
+      ["Drag", "turns what moves about its centre."],
+      ["Shift + drag", "shifts it."],
       ["Right drag and wheel", "still move and zoom the view."],
       ["Undo / Reset", "take back the last move, or all of them."],
       ["Save as new model", "writes the moved model as a new run of the project, linked to this map."],
@@ -802,10 +803,15 @@ export default function VolumeViewer({
   const [atomicData, setAtomicData] = useState<AtomicModelForMap | null>(null);
   const [atomicLoading, setAtomicLoading] = useState(false);
   const [atomicError, setAtomicError] = useState<string | null>(null);
-  // The model moved by hand over the map: every move made, to take them back one by one
+  // The model moved by hand over the map: the moves of its chains after every drag, to take them back one by one
   const [atomicMoveEnabled, setAtomicMoveEnabled] = useState(false);
-  const [atomicMoves, setAtomicMoves] = useState<AtomicMove[]>([]);
-  const atomicMove = atomicMoves.length > 0 ? atomicMoves[atomicMoves.length - 1] : IDENTITY_ATOMIC_MOVE;
+  const [atomicMoveChain, setAtomicMoveChain] = useState<number | null>(null);
+  const [atomicMoves, setAtomicMoves] = useState<AtomicChainMoves[]>([]);
+  const atomicChainMoves = useMemo<AtomicChainMoves>(
+    () => (atomicMoves.length > 0 ? atomicMoves[atomicMoves.length - 1] : []),
+    [atomicMoves],
+  );
+  const atomicMoved = atomicChainMoves.some((move) => !isIdentityAtomicMove(move));
   const [atomicFitSaving, setAtomicFitSaving] = useState(false);
   const [atomicFitMessage, setAtomicFitMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }>({
@@ -841,6 +847,7 @@ export default function VolumeViewer({
     setAtomicError(null);
     setAtomicMoves([]);
     setAtomicMoveEnabled(false);
+    setAtomicMoveChain(null);
     setAtomicFitMessage(null);
     const model = (atomicModels ?? []).find((item) => atomicModelKey(item) === atomicKey);
     if (!atomicKey || !model || selectedId == null || typeof svc?.fetchAtomicModelForVolume !== "function") {
@@ -868,8 +875,8 @@ export default function VolumeViewer({
     };
   }, [atomicKey, atomicModels, selectedId, svc, projectId, protocolId, outputName]);
 
-  const handleAtomicMoveChange = useCallback((move: AtomicMove) => {
-    setAtomicMoves((moves) => [...moves, move]);
+  const handleAtomicMoveChange = useCallback((moves: AtomicChainMoves) => {
+    setAtomicMoves((history) => [...history, moves]);
     setAtomicFitMessage(null);
   }, []);
 
@@ -886,7 +893,7 @@ export default function VolumeViewer({
           outputName,
           selectedId,
           { protocolId: model.protocolId, outputName: model.outputName, itemId: model.itemId },
-          { rotation: atomicMove.rotation, translation: atomicMove.translation },
+          atomicFitRequest(atomicChainMoves, atomicData?.chains ?? []),
           name,
         );
         setAtomicFitMessage({
@@ -899,7 +906,7 @@ export default function VolumeViewer({
         setAtomicFitSaving(false);
       }
     },
-    [atomicModels, atomicKey, selectedId, svc, projectId, protocolId, outputName, atomicMove],
+    [atomicModels, atomicKey, selectedId, svc, projectId, protocolId, outputName, atomicChainMoves, atomicData],
   );
 
   const needsHistogram =
@@ -3076,7 +3083,8 @@ export default function VolumeViewer({
                   angularSpikeLength={angularSpikeLength}
                   atomicModel={atomicKey ? atomicData : null}
                   atomicStyle={atomicStyle}
-                  atomicMove={atomicMove}
+                  atomicMoves={atomicChainMoves}
+                  atomicMoveChain={atomicMoveChain}
                   atomicMoveEnabled={atomicMoveEnabled && !!atomicKey && !!atomicData}
                   onAtomicMoveChange={handleAtomicMoveChange}
                   renderStyle={meshStyle3d}
@@ -4149,7 +4157,9 @@ export default function VolumeViewer({
                               onHelp={openHelp}
                               moveEnabled={atomicMoveEnabled}
                               onMoveEnabledChange={setAtomicMoveEnabled}
-                              moved={!isIdentityAtomicMove(atomicMove)}
+                              moved={atomicMoved}
+                              moveChain={atomicMoveChain}
+                              onMoveChainChange={setAtomicMoveChain}
                               canUndo={atomicMoves.length > 0}
                               onUndo={() => setAtomicMoves((moves) => moves.slice(0, -1))}
                               onReset={() => setAtomicMoves([])}
@@ -6439,6 +6449,25 @@ function SectionTitle({ title }: { title: string }) {
   );
 }
 
+/** What the API is sent for the moves of the chains: one move for the whole model when all chains moved alike,
+ * else the chains that moved, each with its own. */
+function atomicFitRequest(moves: AtomicChainMoves, chains: string[]): AtomicModelMove {
+  const count = Math.max(chains.length, moves.length);
+  const all = Array.from({ length: count }, (_, index) => moves[index] ?? IDENTITY_ATOMIC_MOVE);
+  const first = all[0] ?? IDENTITY_ATOMIC_MOVE;
+  const same = (a: number[], b: number[]) => a.every((value, index) => Math.abs(value - b[index]) < 1e-9);
+  if (all.every((move) => same(move.rotation, first.rotation) && same(move.translation, first.translation))) {
+    return { rotation: first.rotation, translation: first.translation };
+  }
+  return {
+    rotation: IDENTITY_ATOMIC_MOVE.rotation,
+    translation: IDENTITY_ATOMIC_MOVE.translation,
+    chains: all.flatMap((move, index) =>
+      isIdentityAtomicMove(move) ? [] : [{ chain: chains[index] ?? String(index), rotation: move.rotation, translation: move.translation }],
+    ),
+  };
+}
+
 function atomicModelKey(model: { protocolId: string; outputName: string; itemId?: string | null }): string {
   return `${model.protocolId}|${model.outputName}|${model.itemId ?? ""}`;
 }
@@ -6458,6 +6487,8 @@ function AtomicModelControls({
   moveEnabled,
   onMoveEnabledChange,
   moved,
+  moveChain,
+  onMoveChainChange,
   canUndo,
   onUndo,
   onReset,
@@ -6479,6 +6510,8 @@ function AtomicModelControls({
   moveEnabled: boolean;
   onMoveEnabledChange: (enabled: boolean) => void;
   moved: boolean;
+  moveChain: number | null;
+  onMoveChainChange: (chain: number | null) => void;
   canUndo: boolean;
   onUndo: () => void;
   onReset: () => void;
@@ -6593,9 +6626,36 @@ function AtomicModelControls({
               />
             }
           />
+          {moveEnabled && data.chains.length > 1 && (
+            <ParamRow
+              label="Move"
+              helpKey="atomicMove3d"
+              onHelp={onHelp}
+              control={
+                <TextField
+                  size="small"
+                  select
+                  value={moveChain == null ? "" : String(moveChain)}
+                  onChange={(event) => onMoveChainChange(event.target.value === "" ? null : Number(event.target.value))}
+                  SelectProps={{
+                    displayEmpty: true,
+                    MenuProps: { disablePortal: true },
+                    SelectDisplayProps: { "aria-label": "Part of the model to move" } as React.HTMLAttributes<HTMLDivElement>,
+                  }}
+                >
+                  <MenuItem value="">Whole model</MenuItem>
+                  {data.chains.map((chain, index) => (
+                    <MenuItem key={`${chain}-${index}`} value={String(index)}>{`Chain ${chain}`}</MenuItem>
+                  ))}
+                </TextField>
+              }
+            />
+          )}
           {moveEnabled && (
             <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
-              Drag to turn the model, shift + drag to shift it.
+              {moveChain == null || !data.chains[moveChain]
+                ? "Drag to turn the model, shift + drag to shift it."
+                : `Drag to turn chain ${data.chains[moveChain]}, shift + drag to shift it.`}
             </Typography>
           )}
           {(moveEnabled || moved) && (

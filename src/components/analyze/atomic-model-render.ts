@@ -100,17 +100,54 @@ export function atomicMoveFrameMatrix(move: AtomicMove, frame: MeshVoxelFrame): 
     return toFrame.clone().multiply(moveMatrix(move)).multiply(toFrame.clone().invert());
 }
 
-/** The centre of the atoms (voxels), where the model turns about. */
-export function atomicModelCentre(model: Pick<MeshAtomicModel, "positions">): THREE.Vector3 {
+/** The centre of the atoms (voxels), where the model turns about; only those of one chain when given. */
+export function atomicModelCentre(
+    model: Pick<MeshAtomicModel, "positions"> & Partial<Pick<MeshAtomicModel, "chainIndex">>,
+    chain: number | null = null,
+): THREE.Vector3 {
     const centre = new THREE.Vector3();
-    const count = Math.floor(model.positions.length / 3);
-    if (count === 0) return centre;
-    for (let atom = 0; atom < count; atom++) {
+    const total = Math.floor(model.positions.length / 3);
+    let count = 0;
+    for (let atom = 0; atom < total; atom++) {
+        if (chain != null && Number(model.chainIndex?.[atom]) !== chain) continue;
         centre.x += Number(model.positions[atom * 3]);
         centre.y += Number(model.positions[atom * 3 + 1]);
         centre.z += Number(model.positions[atom * 3 + 2]);
+        count++;
     }
-    return centre.divideScalar(count);
+    return count > 0 ? centre.divideScalar(count) : centre;
+}
+
+/** One move after the other (first, then after), as a single move. */
+export function composeAtomicMoves(after: AtomicMove, first: AtomicMove): AtomicMove {
+    return cleanRotation(moveFromMatrix(moveMatrix(after).multiply(moveMatrix(first))));
+}
+
+/** The move of each chain (by chain index); chains without one stay where they are. */
+export type AtomicChainMoves = AtomicMove[];
+
+export function chainMoveOf(moves: AtomicChainMoves | null | undefined, chain: number): AtomicMove {
+    return moves?.[chain] ?? IDENTITY_ATOMIC_MOVE;
+}
+
+/** The positions (voxels) of the atoms, each moved by the move of its chain. */
+export function movedAtomPositions(
+    model: Pick<MeshAtomicModel, "positions" | "chainIndex">,
+    moves: AtomicChainMoves | null | undefined,
+): ArrayLike<number> {
+    if (!moves || moves.every((move) => isIdentityAtomicMove(move))) return model.positions;
+    const total = Math.floor(model.positions.length / 3);
+    const result = new Float32Array(total * 3);
+    for (let atom = 0; atom < total; atom++) {
+        const { rotation: r, translation: t } = chainMoveOf(moves, Number(model.chainIndex[atom]) || 0);
+        const x = Number(model.positions[atom * 3]);
+        const y = Number(model.positions[atom * 3 + 1]);
+        const z = Number(model.positions[atom * 3 + 2]);
+        result[atom * 3] = r[0] * x + r[1] * y + r[2] * z + t[0];
+        result[atom * 3 + 1] = r[3] * x + r[4] * y + r[5] * z + t[1];
+        result[atom * 3 + 2] = r[6] * x + r[7] * y + r[8] * z + t[2];
+    }
+    return result;
 }
 
 /** The move followed by a turn (given in the axes of the map) about the moved centre of the atoms. */
@@ -195,11 +232,23 @@ export function buildAtomicModelObject(
     frame: MeshVoxelFrame,
     style: MeshAtomicStyle,
     clippingPlanes: THREE.Plane[] = [],
+    // Only the links (pairs of atoms) it keeps are drawn
+    linkFilter?: (first: number, second: number) => boolean,
 ): THREE.Group {
     const group = new THREE.Group();
     group.name = "atomic-model";
     const sticks = style.representation === "sticks" && model.bonds.length / 2 <= MAX_DRAWN_BONDS;
-    const links = sticks ? model.bonds : model.backbone;
+    const allLinks = sticks ? model.bonds : model.backbone;
+    let links: ArrayLike<number> = allLinks;
+    if (linkFilter) {
+        const kept: number[] = [];
+        for (let index = 0; index + 1 < allLinks.length; index += 2) {
+            const first = Number(allLinks[index]);
+            const second = Number(allLinks[index + 1]);
+            if (linkFilter(first, second)) kept.push(first, second);
+        }
+        links = kept;
+    }
     const linkCount = Math.floor(links.length / 2);
     if (linkCount === 0) return group;
 

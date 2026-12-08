@@ -44,9 +44,12 @@ import {
     buildAtomicModelObject,
     frameShiftToVoxels,
     meshVoxelFrame,
+    composeAtomicMoves,
+    movedAtomPositions,
     shiftAtomicMove,
     turnAtomicMove,
     voxelFrameMatrix,
+    type AtomicChainMoves,
     type AtomicMove,
     type MeshAtomicModel,
     type MeshAtomicStyle,
@@ -107,12 +110,14 @@ export type MeshVolumeViewProps = {
     // An atomic model drawn over the map, in the map's voxels
     atomicModel?: MeshAtomicModel | null;
     atomicStyle?: MeshAtomicStyle;
-    // How the atomic model has been moved by hand (map voxels); drawn moved
-    atomicMove?: AtomicMove | null;
+    // How each chain of the atomic model has been moved by hand (map voxels, by chain index); drawn moved
+    atomicMoves?: AtomicChainMoves | null;
     // Left drag turns the atomic model about its centre (shift + drag shifts it) instead of the view
     atomicMoveEnabled?: boolean;
-    // Called when a drag of the model ends, with the new move
-    onAtomicMoveChange?: (move: AtomicMove) => void;
+    // The chain (index) the drag moves; the whole model when null
+    atomicMoveChain?: number | null;
+    // Called when a drag of the model ends, with the new moves of the chains
+    onAtomicMoveChange?: (moves: AtomicChainMoves) => void;
     autoRotate?: boolean;
     displayMode?: "surface" | "mesh";
     autoRotateSpeed?: number;
@@ -790,8 +795,9 @@ export default function MeshVolumeView({
     angularSpikeLength = 0.4,
     atomicModel = null,
     atomicStyle = DEFAULT_ATOMIC_STYLE,
-    atomicMove = null,
+    atomicMoves = null,
     atomicMoveEnabled = false,
+    atomicMoveChain = null,
     onAtomicMoveChange,
     autoRotate = false,
     autoRotateSpeed = 3.8,
@@ -862,9 +868,14 @@ export default function MeshVolumeView({
     atomicModelRef.current = atomicModel;
     const atomicStyleRef = useRef(atomicStyle);
     atomicStyleRef.current = atomicStyle;
-    // The move being made: follows the prop, and the drag while the mouse moves
-    const atomicMoveRef = useRef<AtomicMove>(atomicMove ?? IDENTITY_ATOMIC_MOVE);
-    const applyAtomicMoveRef = useRef<() => void>(() => undefined);
+    // The moves of the chains (drawn with the atoms), and the move of the drag going on (drawn as a matrix of
+    // the dragged atoms until the drag ends and the new moves come back)
+    const atomicMovesRef = useRef(atomicMoves);
+    atomicMovesRef.current = atomicMoves;
+    const atomicMoveChainRef = useRef(atomicMoveChain);
+    atomicMoveChainRef.current = atomicMoveChain;
+    const liveMoveRef = useRef<AtomicMove>(IDENTITY_ATOMIC_MOVE);
+    const applyLiveMoveRef = useRef<() => void>(() => undefined);
     const atomicMoveEnabledRef = useRef(atomicMoveEnabled);
     atomicMoveEnabledRef.current = atomicMoveEnabled;
     const onAtomicMoveChangeRef = useRef(onAtomicMoveChange);
@@ -939,13 +950,9 @@ export default function MeshVolumeView({
     }, [angularDistribution, angularSpikeLength]);
 
     useEffect(() => {
+        liveMoveRef.current = IDENTITY_ATOMIC_MOVE;
         applyAtomicRef.current();
-    }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy]);
-
-    useEffect(() => {
-        atomicMoveRef.current = atomicMove ?? IDENTITY_ATOMIC_MOVE;
-        applyAtomicMoveRef.current();
-    }, [atomicMove]);
+    }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy, atomicMoves, atomicMoveChain]);
 
     useEffect(() => {
         const host = hostRef.current;
@@ -1490,27 +1497,42 @@ export default function MeshVolumeView({
             applyAngular();
 
             // Cut by the same planes as the map, so a slab shows the atoms inside it
+            // The atoms that stay while a chain is dragged, and those the drag moves (all, for the whole model)
             const atoms = new THREE.Group();
-            atoms.matrixAutoUpdate = false;
             surfacePivot.add(atoms);
-            const applyAtomicMove = () => {
+            const draggedAtoms = new THREE.Group();
+            draggedAtoms.matrixAutoUpdate = false;
+            surfacePivot.add(draggedAtoms);
+            const applyLiveMove = () => {
                 const frame = meshVoxelFrame(meshRef.current);
-                if (frame) atoms.matrix.copy(atomicMoveFrameMatrix(atomicMoveRef.current, frame));
-                else atoms.matrix.identity();
-                atoms.matrixWorldNeedsUpdate = true;
+                if (frame) draggedAtoms.matrix.copy(atomicMoveFrameMatrix(liveMoveRef.current, frame));
+                else draggedAtoms.matrix.identity();
+                draggedAtoms.matrixWorldNeedsUpdate = true;
                 requestRender();
             };
-            applyAtomicMoveRef.current = applyAtomicMove;
+            applyLiveMoveRef.current = applyLiveMove;
             const applyAtomic = () => {
-                applyAtomicMove();
-                for (const child of [...atoms.children]) {
-                    atoms.remove(child);
-                    disposeObject3d(child);
+                applyLiveMove();
+                for (const group of [atoms, draggedAtoms]) {
+                    for (const child of [...group.children]) {
+                        group.remove(child);
+                        disposeObject3d(child);
+                    }
                 }
                 const atomic = atomicModelRef.current;
                 const frame = meshVoxelFrame(meshRef.current);
                 if (atomic && frame && atomic.positions.length > 0) {
-                    atoms.add(buildAtomicModelObject(atomic, frame, atomicStyleRef.current, worldClipPlanes));
+                    const moved = { ...atomic, positions: movedAtomPositions(atomic, atomicMovesRef.current) };
+                    const chain = atomicMoveChainRef.current;
+                    if (chain == null) {
+                        draggedAtoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes));
+                    } else {
+                        const inChain = (atom: number) => Number(atomic.chainIndex[atom]) === chain;
+                        atoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
+                            (first, second) => !(inChain(first) && inChain(second))));
+                        draggedAtoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
+                            (first, second) => inChain(first) && inChain(second)));
+                    }
                 }
                 requestRender();
             };
@@ -1635,7 +1657,12 @@ export default function MeshVolumeView({
                 const movesModel = atomicMoveEnabledRef.current && !!atomicModelRef.current;
                 dragState = {
                     kind: movesModel ? (event.shiftKey ? "shiftModel" : "turnModel") : "rotate",
-                    centre: movesModel ? atomicModelCentre(atomicModelRef.current!) : undefined,
+                    centre: movesModel
+                        ? atomicModelCentre(
+                            { ...atomicModelRef.current!, positions: movedAtomPositions(atomicModelRef.current!, atomicMovesRef.current) },
+                            atomicMoveChainRef.current ?? null,
+                        )
+                        : undefined,
                     pointerId: event.pointerId,
                     lastX: event.clientX,
                     lastY: event.clientY,
@@ -1672,12 +1699,12 @@ export default function MeshVolumeView({
                     const turn = pivotTurn.clone().invert()
                         .multiply(screenDragRotation(camera, dx, dy))
                         .multiply(pivotTurn);
-                    atomicMoveRef.current = turnAtomicMove(atomicMoveRef.current, turn, centre);
+                    liveMoveRef.current = turnAtomicMove(liveMoveRef.current, turn, centre);
                 } else {
                     // The shift of the screen at the depth of the model, in the frame of the surface
                     surfacePivot.updateMatrixWorld(true);
                     const startLocal = centre.clone().applyMatrix4(voxelFrameMatrix(frame))
-                        .applyMatrix4(atomicMoveFrameMatrix(atomicMoveRef.current, frame));
+                        .applyMatrix4(atomicMoveFrameMatrix(liveMoveRef.current, frame));
                     const startWorld = surfacePivot.localToWorld(startLocal.clone());
                     const ndc = startWorld.clone().project(camera);
                     const width = Math.max(1, host.clientWidth);
@@ -1686,9 +1713,9 @@ export default function MeshVolumeView({
                     ndc.y -= (2 * dy) / height;
                     const endLocal = surfacePivot.worldToLocal(ndc.unproject(camera));
                     const shift = frameShiftToVoxels(endLocal.sub(startLocal), frame);
-                    atomicMoveRef.current = shiftAtomicMove(atomicMoveRef.current, shift);
+                    liveMoveRef.current = shiftAtomicMove(liveMoveRef.current, shift);
                 }
-                applyAtomicMove();
+                applyLiveMove();
             };
 
             const endDrag = (event: PointerEvent) => {
@@ -1701,7 +1728,21 @@ export default function MeshVolumeView({
                 dragState = null;
                 host.style.cursor = atomicMoveEnabledRef.current ? "move" : "grab";
                 if (endedKind !== "rotate") {
-                    onAtomicMoveChangeRef.current?.(atomicMoveRef.current);
+                    // The drag joins the moves of the chains it moved; drawn as they are until they come back
+                    const atomic = atomicModelRef.current;
+                    const live = liveMoveRef.current;
+                    if (atomic && onAtomicMoveChangeRef.current) {
+                        const chain = atomicMoveChainRef.current;
+                        let chainCount = Math.max(1, atomicMovesRef.current?.length ?? 0);
+                        for (let atom = 0; atom < atomic.chainIndex.length; atom++) {
+                            chainCount = Math.max(chainCount, Number(atomic.chainIndex[atom]) + 1);
+                        }
+                        const moves: AtomicChainMoves = Array.from({ length: chainCount }, (_, index) => {
+                            const current = atomicMovesRef.current?.[index] ?? IDENTITY_ATOMIC_MOVE;
+                            return chain == null || chain === index ? composeAtomicMoves(live, current) : current;
+                        });
+                        onAtomicMoveChangeRef.current(moves);
+                    }
                     requestRender();
                     return;
                 }
@@ -1791,7 +1832,7 @@ export default function MeshVolumeView({
                 applyInnerRef.current = () => undefined;
                 applyAngularRef.current = () => undefined;
                 applyAtomicRef.current = () => undefined;
-                applyAtomicMoveRef.current = () => undefined;
+                applyLiveMoveRef.current = () => undefined;
                 if (captureRefRef.current?.current === capture) captureRefRef.current.current = null;
             };
         } catch (error: any) {
