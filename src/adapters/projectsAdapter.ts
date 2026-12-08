@@ -655,6 +655,15 @@ const defaultService: ProjectService = {
     volumeId: Id,
     model: { protocolId: string; outputName: string; itemId?: string | null },
   ) => api.fetchAtomicModelForVolume(toId(projectId), toId(protocolId), outputName, volumeId, model),
+  saveAtomicModelFit: (
+    projectId: Id,
+    protocolId: Id,
+    outputName: string,
+    volumeId: Id,
+    model: { protocolId: string; outputName: string; itemId?: string | null },
+    move: api.AtomicModelMove,
+    name: string,
+  ) => api.saveAtomicModelFit(toId(projectId), toId(protocolId), outputName, volumeId, model, move, name),
 
   getVolumeSurfaceMesh(
     projectId,

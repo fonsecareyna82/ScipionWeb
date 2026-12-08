@@ -52,6 +52,100 @@ export function meshVoxelFrame(mesh: VolumeSurfaceMesh): MeshVoxelFrame | null {
     return { ratio, center: [Number(center[0]), Number(center[1]), Number(center[2])], scale };
 }
 
+/** A rigid move of the atoms by hand, in the map's voxels: v' = R v + t (R row by row). */
+export type AtomicMove = { rotation: number[]; translation: [number, number, number] };
+
+export const IDENTITY_ATOMIC_MOVE: AtomicMove = { rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1], translation: [0, 0, 0] };
+
+export function isIdentityAtomicMove(move: AtomicMove | null | undefined): boolean {
+    if (!move) return true;
+    return move.rotation.every((value, index) => Math.abs(value - IDENTITY_ATOMIC_MOVE.rotation[index]) < 1e-9)
+        && move.translation.every((value) => Math.abs(value) < 1e-9);
+}
+
+function moveMatrix(move: AtomicMove): THREE.Matrix4 {
+    const r = move.rotation;
+    const t = move.translation;
+    return new THREE.Matrix4().set(
+        r[0], r[1], r[2], t[0],
+        r[3], r[4], r[5], t[1],
+        r[6], r[7], r[8], t[2],
+        0, 0, 0, 1,
+    );
+}
+
+function moveFromMatrix(matrix: THREE.Matrix4): AtomicMove {
+    const e = matrix.elements; // column major
+    return {
+        rotation: [e[0], e[4], e[8], e[1], e[5], e[9], e[2], e[6], e[10]],
+        translation: [e[12], e[13], e[14]],
+    };
+}
+
+/** From the map's voxels to the frame of the surface, as a matrix. */
+export function voxelFrameMatrix(frame: MeshVoxelFrame): THREE.Matrix4 {
+    const [rx, ry, rz] = frame.ratio;
+    const s = frame.scale;
+    return new THREE.Matrix4().set(
+        rx / s, 0, 0, (0.5 * rx - 0.5 - frame.center[0]) / s,
+        0, ry / s, 0, (0.5 * ry - 0.5 - frame.center[1]) / s,
+        0, 0, rz / s, (0.5 * rz - 0.5 - frame.center[2]) / s,
+        0, 0, 0, 1,
+    );
+}
+
+/** The matrix that draws the moved atoms in the frame of the surface. */
+export function atomicMoveFrameMatrix(move: AtomicMove, frame: MeshVoxelFrame): THREE.Matrix4 {
+    const toFrame = voxelFrameMatrix(frame);
+    return toFrame.clone().multiply(moveMatrix(move)).multiply(toFrame.clone().invert());
+}
+
+/** The centre of the atoms (voxels), where the model turns about. */
+export function atomicModelCentre(model: Pick<MeshAtomicModel, "positions">): THREE.Vector3 {
+    const centre = new THREE.Vector3();
+    const count = Math.floor(model.positions.length / 3);
+    if (count === 0) return centre;
+    for (let atom = 0; atom < count; atom++) {
+        centre.x += Number(model.positions[atom * 3]);
+        centre.y += Number(model.positions[atom * 3 + 1]);
+        centre.z += Number(model.positions[atom * 3 + 2]);
+    }
+    return centre.divideScalar(count);
+}
+
+/** The move followed by a turn (given in the axes of the map) about the moved centre of the atoms. */
+export function turnAtomicMove(move: AtomicMove, turn: THREE.Quaternion, centre: THREE.Vector3): AtomicMove {
+    const moved = centre.clone().applyMatrix4(moveMatrix(move));
+    const about = new THREE.Matrix4().makeTranslation(moved.x, moved.y, moved.z)
+        .multiply(new THREE.Matrix4().makeRotationFromQuaternion(turn))
+        .multiply(new THREE.Matrix4().makeTranslation(-moved.x, -moved.y, -moved.z));
+    return cleanRotation(moveFromMatrix(about.multiply(moveMatrix(move))));
+}
+
+/** The move followed by a shift in voxels. */
+export function shiftAtomicMove(move: AtomicMove, shift: THREE.Vector3): AtomicMove {
+    return {
+        rotation: [...move.rotation],
+        translation: [move.translation[0] + shift.x, move.translation[1] + shift.y, move.translation[2] + shift.z],
+    };
+}
+
+/** Keeps the rotation exactly a rotation after many small turns (rounding would slowly scale the model). */
+function cleanRotation(move: AtomicMove): AtomicMove {
+    const quaternion = new THREE.Quaternion().setFromRotationMatrix(moveMatrix(move)).normalize();
+    const rotation = moveFromMatrix(new THREE.Matrix4().makeRotationFromQuaternion(quaternion)).rotation;
+    return { rotation, translation: move.translation };
+}
+
+/** A shift in the frame of the surface as the same shift in the map's voxels. */
+export function frameShiftToVoxels(shift: THREE.Vector3, frame: MeshVoxelFrame): THREE.Vector3 {
+    return new THREE.Vector3(
+        (shift.x * frame.scale) / frame.ratio[0],
+        (shift.y * frame.scale) / frame.ratio[1],
+        (shift.z * frame.scale) / frame.ratio[2],
+    );
+}
+
 /** The B-factors of the ends of the colors: the 2nd and 98th percentiles, so a few extreme atoms (loose ends,
  * waters) do not leave all the others in one color. Null when the model has none. */
 export function atomicBFactorRange(model: Pick<MeshAtomicModel, "bFactors">): [number, number] | null {

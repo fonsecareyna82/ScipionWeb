@@ -38,8 +38,16 @@ import {
 } from "./mesh-render-style";
 import { createClippingCaps } from "./mesh-clipping-caps";
 import {
+    IDENTITY_ATOMIC_MOVE,
+    atomicModelCentre,
+    atomicMoveFrameMatrix,
     buildAtomicModelObject,
+    frameShiftToVoxels,
     meshVoxelFrame,
+    shiftAtomicMove,
+    turnAtomicMove,
+    voxelFrameMatrix,
+    type AtomicMove,
     type MeshAtomicModel,
     type MeshAtomicStyle,
 } from "./atomic-model-render";
@@ -99,6 +107,12 @@ export type MeshVolumeViewProps = {
     // An atomic model drawn over the map, in the map's voxels
     atomicModel?: MeshAtomicModel | null;
     atomicStyle?: MeshAtomicStyle;
+    // How the atomic model has been moved by hand (map voxels); drawn moved
+    atomicMove?: AtomicMove | null;
+    // Left drag turns the atomic model about its centre (shift + drag shifts it) instead of the view
+    atomicMoveEnabled?: boolean;
+    // Called when a drag of the model ends, with the new move
+    onAtomicMoveChange?: (move: AtomicMove) => void;
     autoRotate?: boolean;
     displayMode?: "surface" | "mesh";
     autoRotateSpeed?: number;
@@ -136,8 +150,10 @@ export type MeshCameraState = {
 };
 
 type DragState = {
-    kind: "rotate";
+    kind: "rotate" | "turnModel" | "shiftModel";
     pointerId: number;
+    // The centre of the atoms (voxels) when the drag moves the model
+    centre?: THREE.Vector3;
     lastX: number;
     lastY: number;
 };
@@ -555,6 +571,11 @@ function rotateObjectInScreenSpace(
     dx: number,
     dy: number,
 ) {
+    object.quaternion.premultiply(screenDragRotation(camera, dx, dy));
+}
+
+/** The turn (world axes) a drag of the mouse by (dx, dy) pixels makes. */
+function screenDragRotation(camera: THREE.Camera, dx: number, dy: number): THREE.Quaternion {
     const dragScale = 0.0075;
     const cameraDirection = new THREE.Vector3();
     const screenRight = new THREE.Vector3();
@@ -571,7 +592,7 @@ function rotateObjectInScreenSpace(
     verticalRotation.setFromAxisAngle(screenRight, dy * dragScale);
     dragRotation.multiplyQuaternions(horizontalRotation, verticalRotation);
 
-    object.quaternion.premultiply(dragRotation);
+    return dragRotation;
 }
 
 function getMeshVolumeLocalBounds(mesh: VolumeSurfaceMesh, fallback: THREE.Box3 | null): THREE.Box3 {
@@ -769,6 +790,9 @@ export default function MeshVolumeView({
     angularSpikeLength = 0.4,
     atomicModel = null,
     atomicStyle = DEFAULT_ATOMIC_STYLE,
+    atomicMove = null,
+    atomicMoveEnabled = false,
+    onAtomicMoveChange,
     autoRotate = false,
     autoRotateSpeed = 3.8,
     resetViewKey = 0,
@@ -838,6 +862,13 @@ export default function MeshVolumeView({
     atomicModelRef.current = atomicModel;
     const atomicStyleRef = useRef(atomicStyle);
     atomicStyleRef.current = atomicStyle;
+    // The move being made: follows the prop, and the drag while the mouse moves
+    const atomicMoveRef = useRef<AtomicMove>(atomicMove ?? IDENTITY_ATOMIC_MOVE);
+    const applyAtomicMoveRef = useRef<() => void>(() => undefined);
+    const atomicMoveEnabledRef = useRef(atomicMoveEnabled);
+    atomicMoveEnabledRef.current = atomicMoveEnabled;
+    const onAtomicMoveChangeRef = useRef(onAtomicMoveChange);
+    onAtomicMoveChangeRef.current = onAtomicMoveChange;
     const hasMesh = !!(mesh?.vertices?.length && mesh?.indices?.length);
     const captureRefRef = useRef(captureRef);
     captureRefRef.current = captureRef;
@@ -910,6 +941,16 @@ export default function MeshVolumeView({
     useEffect(() => {
         applyAtomicRef.current();
     }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy]);
+
+    useEffect(() => {
+        atomicMoveRef.current = atomicMove ?? IDENTITY_ATOMIC_MOVE;
+        applyAtomicMoveRef.current();
+    }, [atomicMove]);
+
+    useEffect(() => {
+        const host = hostRef.current;
+        if (host) host.style.cursor = atomicMoveEnabled ? "move" : "grab";
+    }, [atomicMoveEnabled]);
 
     useEffect(() => {
         renderStyleRef.current = renderStyle;
@@ -988,7 +1029,7 @@ export default function MeshVolumeView({
             renderer.outputColorSpace = THREE.SRGBColorSpace;
             renderer.toneMapping = THREE.NoToneMapping;
             host.innerHTML = "";
-            host.style.cursor = "grab";
+            host.style.cursor = atomicMoveEnabledRef.current ? "move" : "grab";
             host.style.touchAction = "none";
 
             renderer.domElement.style.width = "100%";
@@ -1450,8 +1491,18 @@ export default function MeshVolumeView({
 
             // Cut by the same planes as the map, so a slab shows the atoms inside it
             const atoms = new THREE.Group();
+            atoms.matrixAutoUpdate = false;
             surfacePivot.add(atoms);
+            const applyAtomicMove = () => {
+                const frame = meshVoxelFrame(meshRef.current);
+                if (frame) atoms.matrix.copy(atomicMoveFrameMatrix(atomicMoveRef.current, frame));
+                else atoms.matrix.identity();
+                atoms.matrixWorldNeedsUpdate = true;
+                requestRender();
+            };
+            applyAtomicMoveRef.current = applyAtomicMove;
             const applyAtomic = () => {
+                applyAtomicMove();
                 for (const child of [...atoms.children]) {
                     atoms.remove(child);
                     disposeObject3d(child);
@@ -1581,8 +1632,10 @@ export default function MeshVolumeView({
 
                 event.preventDefault();
 
+                const movesModel = atomicMoveEnabledRef.current && !!atomicModelRef.current;
                 dragState = {
-                    kind: "rotate",
+                    kind: movesModel ? (event.shiftKey ? "shiftModel" : "turnModel") : "rotate",
+                    centre: movesModel ? atomicModelCentre(atomicModelRef.current!) : undefined,
                     pointerId: event.pointerId,
                     lastX: event.clientX,
                     lastY: event.clientY,
@@ -1604,9 +1657,38 @@ export default function MeshVolumeView({
                 dragState.lastX = event.clientX;
                 dragState.lastY = event.clientY;
 
-                rotateObjectInScreenSpace(surfacePivot, camera, dx, dy);
-                saveCameraState();
-                requestRender();
+                if (dragState.kind === "rotate") {
+                    rotateObjectInScreenSpace(surfacePivot, camera, dx, dy);
+                    saveCameraState();
+                    requestRender();
+                    return;
+                }
+                const frame = meshVoxelFrame(meshRef.current);
+                const centre = dragState.centre;
+                if (!atomicModelRef.current || !frame || !centre) return;
+                if (dragState.kind === "turnModel") {
+                    // The turn of the screen in the axes of the map (those of the surface)
+                    const pivotTurn = surfacePivot.getWorldQuaternion(new THREE.Quaternion());
+                    const turn = pivotTurn.clone().invert()
+                        .multiply(screenDragRotation(camera, dx, dy))
+                        .multiply(pivotTurn);
+                    atomicMoveRef.current = turnAtomicMove(atomicMoveRef.current, turn, centre);
+                } else {
+                    // The shift of the screen at the depth of the model, in the frame of the surface
+                    surfacePivot.updateMatrixWorld(true);
+                    const startLocal = centre.clone().applyMatrix4(voxelFrameMatrix(frame))
+                        .applyMatrix4(atomicMoveFrameMatrix(atomicMoveRef.current, frame));
+                    const startWorld = surfacePivot.localToWorld(startLocal.clone());
+                    const ndc = startWorld.clone().project(camera);
+                    const width = Math.max(1, host.clientWidth);
+                    const height = Math.max(1, host.clientHeight);
+                    ndc.x += (2 * dx) / width;
+                    ndc.y -= (2 * dy) / height;
+                    const endLocal = surfacePivot.worldToLocal(ndc.unproject(camera));
+                    const shift = frameShiftToVoxels(endLocal.sub(startLocal), frame);
+                    atomicMoveRef.current = shiftAtomicMove(atomicMoveRef.current, shift);
+                }
+                applyAtomicMove();
             };
 
             const endDrag = (event: PointerEvent) => {
@@ -1615,8 +1697,14 @@ export default function MeshVolumeView({
                 if (!dragState || dragState.pointerId !== event.pointerId) return;
 
                 event.preventDefault();
+                const endedKind = dragState.kind;
                 dragState = null;
-                host.style.cursor = "grab";
+                host.style.cursor = atomicMoveEnabledRef.current ? "move" : "grab";
+                if (endedKind !== "rotate") {
+                    onAtomicMoveChangeRef.current?.(atomicMoveRef.current);
+                    requestRender();
+                    return;
+                }
                 host.releasePointerCapture?.(event.pointerId);
                 saveCameraState();
                 requestRender();
@@ -1703,6 +1791,7 @@ export default function MeshVolumeView({
                 applyInnerRef.current = () => undefined;
                 applyAngularRef.current = () => undefined;
                 applyAtomicRef.current = () => undefined;
+                applyAtomicMoveRef.current = () => undefined;
                 if (captureRefRef.current?.current === capture) captureRefRef.current.current = null;
             };
         } catch (error: any) {

@@ -14,6 +14,7 @@ const serviceMocks = vi.hoisted(() => ({
     fetchAngularDistribution: vi.fn(),
     fetchProjectAtomicModels: vi.fn(),
     fetchAtomicModelForVolume: vi.fn(),
+    saveAtomicModelFit: vi.fn(),
 }));
 
 beforeAll(() => {
@@ -73,7 +74,7 @@ vi.mock("../../analyze/gpu-volume-view", () => ({
 const meshCapture = vi.fn(async (_options: { scale: number; transparent: boolean }) => new Blob(["png"], { type: "image/png" }));
 
 vi.mock("../../analyze/mesh-volume-view", () => ({
-    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength, atomicModel, atomicStyle }: any) => {
+    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength, atomicModel, atomicStyle, atomicMove, atomicMoveEnabled, onAtomicMoveChange }: any) => {
         if (captureRef) captureRef.current = meshCapture;
         return (
         <div
@@ -87,6 +88,8 @@ vi.mock("../../analyze/mesh-volume-view", () => ({
             data-angular-spike-length={angularSpikeLength ?? ""}
             data-atomic-atoms={atomicModel ? atomicModel.atomCount : 0}
             data-atomic-style={atomicStyle ? `${atomicStyle.representation}/${atomicStyle.colorBy}` : ""}
+            data-atomic-move={JSON.stringify(atomicMove ?? null)}
+            data-atomic-move-enabled={String(Boolean(atomicMoveEnabled))}
             data-reset-view-key={resetViewKey}
             data-camera-preset={cameraCommand?.preset ?? ""}
             data-camera-key={cameraCommand?.key ?? 0}
@@ -94,6 +97,15 @@ vi.mock("../../analyze/mesh-volume-view", () => ({
             data-slice-x-visible={String(Boolean(sliceVisibility?.x))}
         >
             Mock MeshVolumeView
+            <button
+                type="button"
+                onClick={() => onAtomicMoveChange?.({
+                    rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1],
+                    translation: [(atomicMove?.translation?.[0] ?? 0) + 2, 0, 0],
+                })}
+            >
+                mock drag model
+            </button>
         </div>
         );
     },
@@ -910,6 +922,56 @@ describe("VolumeViewer", () => {
         fireEvent.mouseDown(screen.getByRole("combobox", { name: "Atomic model color" }));
         fireEvent.click(await screen.findByText("B-factor", { selector: "li" }));
         expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-style", "sticks/bfactor");
+    });
+
+    it("moves the atomic model by hand and saves it as a new model", async () => {
+        serviceMocks.fetchProjectAtomicModels.mockResolvedValue([
+            { protocolId: "7", protocolLabel: "import model", outputName: "outputPdb", itemId: null, fileName: "5ni1.cif" },
+        ]);
+        serviceMocks.fetchAtomicModelForVolume.mockResolvedValue({
+            atomCount: 10, modelCount: 1, chains: ["A"], positions: [1, 2, 3], elements: ["C"], chainIndex: [0],
+            residueNumbers: [1], residueNames: ["ALA"], atomNames: ["CA"], hetero: [0], bonds: [], bondsOmitted: false,
+            backbone: [], insideFraction: 1, samplingRate: 1, originShifts: [0, 0, 0], originStored: true,
+            mapDims: [100, 100, 100],
+        });
+        serviceMocks.saveAtomicModelFit.mockResolvedValue({ protocolId: "31", label: "my fit" });
+        render(
+            <VolumeViewer
+                projectId={1}
+                protocolId={2}
+                outputName="volumeOutput"
+                pointerClass="SetOfVolumes"
+                initialAtomicModel={{ protocolId: "7", outputName: "outputPdb", itemId: null }}
+            />,
+        );
+        await waitFor(() => {
+            expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-atoms", "10");
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Overlays" }));
+        const view = () => screen.getByTestId("mock-mesh-volume");
+        expect(view()).toHaveAttribute("data-atomic-move-enabled", "false");
+        fireEvent.click(await screen.findByRole("checkbox", { name: "Move the atomic model" }));
+        expect(view()).toHaveAttribute("data-atomic-move-enabled", "true");
+        expect(screen.getByRole("button", { name: "Save as new model…" })).toBeDisabled();
+
+        // Two drags, then the last one taken back
+        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
+        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
+        expect(JSON.parse(view().getAttribute("data-atomic-move") ?? "null").translation).toEqual([4, 0, 0]);
+        fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+        expect(JSON.parse(view().getAttribute("data-atomic-move") ?? "null").translation).toEqual([2, 0, 0]);
+
+        fireEvent.click(screen.getByRole("button", { name: "Save as new model…" }));
+        fireEvent.change(screen.getByRole("textbox", { name: "Name of the new run" }), { target: { value: "my fit" } });
+        fireEvent.click(screen.getByRole("button", { name: "Save" }));
+        expect(await screen.findByText(/Saved as run #31 \(my fit\)/)).toBeInTheDocument();
+        expect(serviceMocks.saveAtomicModelFit).toHaveBeenCalledWith(
+            1, 2, "volumeOutput", 1, { protocolId: "7", outputName: "outputPdb", itemId: null },
+            { rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [2, 0, 0] }, "my fit",
+        );
+
+        fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+        expect(JSON.parse(view().getAttribute("data-atomic-move") ?? "null").translation).toEqual([0, 0, 0]);
     });
 
     it("shows the angular distribution of the particles refined with the map", async () => {

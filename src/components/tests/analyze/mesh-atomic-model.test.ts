@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { atomicBFactorRange, buildAtomicModelObject, meshVoxelFrame } from "../../analyze/atomic-model-render";
+import {
+    IDENTITY_ATOMIC_MOVE,
+    atomicModelCentre,
+    atomicMoveFrameMatrix,
+    atomicBFactorRange,
+    buildAtomicModelObject,
+    frameShiftToVoxels,
+    isIdentityAtomicMove,
+    meshVoxelFrame,
+    shiftAtomicMove,
+    turnAtomicMove,
+    voxelFrameMatrix,
+} from "../../analyze/atomic-model-render";
 
 describe("atomic model in the 3D view", () => {
     // Three atoms of one chain and one of another, in voxels of a 100 voxel map shown as a 50 voxel mesh
@@ -72,5 +84,40 @@ describe("atomic model in the 3D view", () => {
             colorBy: "chain",
         });
         expect(group.children).toHaveLength(0);
+    });
+
+    it("turns a model about its centre and shifts it, in the map's voxels", () => {
+        const centre = atomicModelCentre({ positions: [0, 0, 0, 2, 0, 0, 2, 2, 0, 0, 2, 0] });
+        expect(centre.toArray()).toEqual([1, 1, 0]);
+        const quarter = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+        const turned = turnAtomicMove(IDENTITY_ATOMIC_MOVE, quarter, centre);
+        // (x, y) -> (-y, x) about (1, 1): the centre stays, the corner (0, 0) goes to (2, 0)
+        expect(turned.rotation.map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, -1, 0, 1, 0, 0, 0, 0, 1]);
+        expect(turned.translation.map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([2, 0, 0]);
+        const shifted = shiftAtomicMove(turned, new THREE.Vector3(1, 2, 3));
+        expect(shifted.translation.map((v) => Math.round(v * 1e9) / 1e9)).toEqual([3, 2, 3]);
+        expect(isIdentityAtomicMove(IDENTITY_ATOMIC_MOVE)).toBe(true);
+        expect(isIdentityAtomicMove(shifted)).toBe(false);
+        // A turn after the shift is about the moved centre
+        const again = turnAtomicMove(shifted, quarter, centre);
+        const movedCentre = new THREE.Vector3(1, 1, 0);
+        const apply = (m: typeof again, p: THREE.Vector3) => new THREE.Vector3(
+            m.rotation[0] * p.x + m.rotation[1] * p.y + m.rotation[2] * p.z + m.translation[0],
+            m.rotation[3] * p.x + m.rotation[4] * p.y + m.rotation[5] * p.z + m.translation[1],
+            m.rotation[6] * p.x + m.rotation[7] * p.y + m.rotation[8] * p.z + m.translation[2],
+        );
+        expect(apply(again, movedCentre).distanceTo(apply(shifted, movedCentre))).toBeLessThan(1e-9);
+    });
+
+    it("draws the moved atoms where the move puts them, in the frame of the surface", () => {
+        const frame = meshVoxelFrame(mesh)!;
+        const move = shiftAtomicMove(IDENTITY_ATOMIC_MOVE, new THREE.Vector3(10, 0, 0));
+        const atom = new THREE.Vector3(10, 10, 10);
+        const drawn = atom.clone().applyMatrix4(voxelFrameMatrix(frame)).applyMatrix4(atomicMoveFrameMatrix(move, frame));
+        const expected = new THREE.Vector3(20, 10, 10).applyMatrix4(voxelFrameMatrix(frame));
+        expect(drawn.distanceTo(expected)).toBeLessThan(1e-9);
+        // A shift on screen in the frame of the surface comes back in voxels
+        const back = frameShiftToVoxels(new THREE.Vector3(10, 0, 0).applyMatrix4(new THREE.Matrix4().makeScale(0.5 / 25, 0.5 / 25, 0.5 / 25)), frame);
+        expect(back.x).toBeCloseTo(10);
     });
 });

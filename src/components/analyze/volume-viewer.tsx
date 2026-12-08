@@ -55,6 +55,7 @@ import type { AngularDistribution, AtomicModelForMap, ProjectAtomicModel, Projec
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import AtomicBFactorLegend from "./atomic-bfactor-legend";
+import { IDENTITY_ATOMIC_MOVE, isIdentityAtomicMove, type AtomicMove } from "./atomic-model-render";
 import {
   MAX_DRAWN_BONDS,
   clampNormalized,
@@ -252,6 +253,18 @@ const HELP_TEXT: Record<string, HelpEntry> = {
     title: "Atomic model",
     text: "An atomic model of the project drawn over the map, placed with the map's origin.",
     note: "Lower the opacity of the map to see the atoms inside it.",
+  },
+  atomicMove3d: {
+    title: "Move by hand",
+    text: "Fit the model into the map yourself.",
+    options: [
+      ["Drag", "turns the model about its centre."],
+      ["Shift + drag", "shifts the model."],
+      ["Right drag and wheel", "still move and zoom the view."],
+      ["Undo / Reset", "take back the last move, or all of them."],
+      ["Save as new model", "writes the moved model as a new run of the project, linked to this map."],
+    ],
+    note: "The original model is never changed.",
   },
   atomicRepresentation3d: {
     title: "Show",
@@ -789,6 +802,12 @@ export default function VolumeViewer({
   const [atomicData, setAtomicData] = useState<AtomicModelForMap | null>(null);
   const [atomicLoading, setAtomicLoading] = useState(false);
   const [atomicError, setAtomicError] = useState<string | null>(null);
+  // The model moved by hand over the map: every move made, to take them back one by one
+  const [atomicMoveEnabled, setAtomicMoveEnabled] = useState(false);
+  const [atomicMoves, setAtomicMoves] = useState<AtomicMove[]>([]);
+  const atomicMove = atomicMoves.length > 0 ? atomicMoves[atomicMoves.length - 1] : IDENTITY_ATOMIC_MOVE;
+  const [atomicFitSaving, setAtomicFitSaving] = useState(false);
+  const [atomicFitMessage, setAtomicFitMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }>({
     representation: "backbone",
     colorBy: "chain",
@@ -820,6 +839,9 @@ export default function VolumeViewer({
   useEffect(() => {
     setAtomicData(null);
     setAtomicError(null);
+    setAtomicMoves([]);
+    setAtomicMoveEnabled(false);
+    setAtomicFitMessage(null);
     const model = (atomicModels ?? []).find((item) => atomicModelKey(item) === atomicKey);
     if (!atomicKey || !model || selectedId == null || typeof svc?.fetchAtomicModelForVolume !== "function") {
       setAtomicLoading(false);
@@ -845,6 +867,40 @@ export default function VolumeViewer({
       cancelled = true;
     };
   }, [atomicKey, atomicModels, selectedId, svc, projectId, protocolId, outputName]);
+
+  const handleAtomicMoveChange = useCallback((move: AtomicMove) => {
+    setAtomicMoves((moves) => [...moves, move]);
+    setAtomicFitMessage(null);
+  }, []);
+
+  const saveAtomicFit = useCallback(
+    async (name: string) => {
+      const model = (atomicModels ?? []).find((item) => atomicModelKey(item) === atomicKey);
+      if (!model || selectedId == null || typeof svc?.saveAtomicModelFit !== "function") return;
+      setAtomicFitSaving(true);
+      setAtomicFitMessage(null);
+      try {
+        const saved = await svc.saveAtomicModelFit(
+          projectId,
+          protocolId,
+          outputName,
+          selectedId,
+          { protocolId: model.protocolId, outputName: model.outputName, itemId: model.itemId },
+          { rotation: atomicMove.rotation, translation: atomicMove.translation },
+          name,
+        );
+        setAtomicFitMessage({
+          text: `Saved as run #${saved.protocolId} (${saved.label}): the moved model will be its output when it finishes.`,
+          error: false,
+        });
+      } catch (error: any) {
+        setAtomicFitMessage({ text: error?.message || "The moved model could not be saved", error: true });
+      } finally {
+        setAtomicFitSaving(false);
+      }
+    },
+    [atomicModels, atomicKey, selectedId, svc, projectId, protocolId, outputName, atomicMove],
+  );
 
   const needsHistogram =
     active &&
@@ -3020,6 +3076,9 @@ export default function VolumeViewer({
                   angularSpikeLength={angularSpikeLength}
                   atomicModel={atomicKey ? atomicData : null}
                   atomicStyle={atomicStyle}
+                  atomicMove={atomicMove}
+                  atomicMoveEnabled={atomicMoveEnabled && !!atomicKey && !!atomicData}
+                  onAtomicMoveChange={handleAtomicMoveChange}
                   renderStyle={meshStyle3d}
                   lengthScale={meshLengthScale}
                   previewMesh={surfacePreviewLevel != null ? liveSurfaces.preview : null}
@@ -4088,6 +4147,16 @@ export default function VolumeViewer({
                               style={atomicStyle}
                               onStyleChange={setAtomicStyle}
                               onHelp={openHelp}
+                              moveEnabled={atomicMoveEnabled}
+                              onMoveEnabledChange={setAtomicMoveEnabled}
+                              moved={!isIdentityAtomicMove(atomicMove)}
+                              canUndo={atomicMoves.length > 0}
+                              onUndo={() => setAtomicMoves((moves) => moves.slice(0, -1))}
+                              onReset={() => setAtomicMoves([])}
+                              canSave={typeof svc?.saveAtomicModelFit === "function"}
+                              saving={atomicFitSaving}
+                              saveMessage={atomicFitMessage}
+                              onSave={saveAtomicFit}
                             />
                           )}
 
@@ -6386,6 +6455,16 @@ function AtomicModelControls({
   style,
   onStyleChange,
   onHelp,
+  moveEnabled,
+  onMoveEnabledChange,
+  moved,
+  canUndo,
+  onUndo,
+  onReset,
+  canSave,
+  saving,
+  saveMessage,
+  onSave,
 }: {
   models: ProjectAtomicModel[] | null;
   modelsError: string | null;
@@ -6397,7 +6476,19 @@ function AtomicModelControls({
   style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" };
   onStyleChange: (style: { representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }) => void;
   onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
+  moveEnabled: boolean;
+  onMoveEnabledChange: (enabled: boolean) => void;
+  moved: boolean;
+  canUndo: boolean;
+  onUndo: () => void;
+  onReset: () => void;
+  canSave: boolean;
+  saving: boolean;
+  saveMessage: { text: string; error: boolean } | null;
+  onSave: (name: string) => void;
 }) {
+  const [naming, setNaming] = useState(false);
+  const [fitName, setFitName] = useState("fitted model");
   const notes: string[] = [];
   if (modelsError) notes.push(modelsError);
   else if (error) notes.push(error);
@@ -6489,6 +6580,86 @@ function AtomicModelControls({
             }
           />
           {style.colorBy === "bfactor" && <AtomicBFactorLegend model={data} />}
+          <ParamRow
+            label="Move by hand"
+            helpKey="atomicMove3d"
+            onHelp={onHelp}
+            control={
+              <Switch
+                size="small"
+                checked={moveEnabled}
+                onChange={(event) => onMoveEnabledChange(event.target.checked)}
+                slotProps={{ input: { "aria-label": "Move the atomic model" } }}
+              />
+            }
+          />
+          {moveEnabled && (
+            <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
+              Drag to turn the model, shift + drag to shift it.
+            </Typography>
+          )}
+          {(moveEnabled || moved) && (
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 1 }}>
+              <Button size="small" variant="outlined" disabled={!canUndo || saving} onClick={onUndo} sx={{ fontSize: 13.5, textTransform: "none" }}>
+                Undo
+              </Button>
+              <Button size="small" variant="outlined" disabled={!moved || saving} onClick={onReset} sx={{ fontSize: 13.5, textTransform: "none" }}>
+                Reset
+              </Button>
+              {canSave && (
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={!moved || saving}
+                  onClick={() => setNaming(true)}
+                  sx={{ fontSize: 13.5, textTransform: "none" }}
+                >
+                  Save as new model…
+                </Button>
+              )}
+            </Box>
+          )}
+          {naming && moved && (
+            <Box sx={{ display: "flex", flexDirection: "column", gap: 1 }}>
+              <TextField
+                size="small"
+                label="Name of the new run"
+                value={fitName}
+                onChange={(event) => setFitName(event.target.value)}
+                slotProps={{
+                  htmlInput: { maxLength: 200, "aria-label": "Name of the new run" },
+                  input: { sx: { fontSize: 15.5 } },
+                }}
+              />
+              <Box sx={{ display: "flex", gap: 1 }}>
+                <Button
+                  size="small"
+                  variant="contained"
+                  disabled={saving || !fitName.trim()}
+                  onClick={() => {
+                    onSave(fitName.trim());
+                    setNaming(false);
+                  }}
+                  sx={{ fontSize: 13.5, textTransform: "none" }}
+                >
+                  {saving ? "Saving…" : "Save"}
+                </Button>
+                <Button size="small" onClick={() => setNaming(false)} sx={{ fontSize: 13.5, textTransform: "none" }}>
+                  Cancel
+                </Button>
+              </Box>
+            </Box>
+          )}
+          {saving && (
+            <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
+              Saving the moved model…
+            </Typography>
+          )}
+          {saveMessage && (
+            <Typography variant="body2" color={saveMessage.error ? "error" : "text.secondary"} sx={{ fontSize: 13.5 }}>
+              {saveMessage.text}
+            </Typography>
+          )}
         </>
       )}
       {notes.map((note) => (

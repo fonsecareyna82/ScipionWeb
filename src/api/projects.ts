@@ -3510,6 +3510,42 @@ export async function fetchAtomicModelForVolume(
   return (await safeJson<AtomicModelForMap>(res)) as AtomicModelForMap;
 }
 
+/** An atomic model moved by hand over a map, in the map's voxels: v' = R v + t (R row by row). */
+export interface AtomicModelMove {
+  rotation: number[];
+  translation: [number, number, number];
+}
+
+/** Saves an atomic model moved by hand over a map as a new model of the project (a new run). */
+export async function saveAtomicModelFit(
+  projectId: Id,
+  protocolId: Id,
+  outputName: string,
+  volumeId: Id,
+  model: { protocolId: string; outputName: string; itemId?: string | null },
+  move: AtomicModelMove,
+  name: string,
+): Promise<{ protocolId: string; label: string }> {
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}` +
+      `/outputs/${encodeURIComponent(outputName)}/volumes/${encodeURIComponent(String(volumeId))}/atomic-model/fit`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        modelProtocolId: model.protocolId,
+        modelOutputName: model.outputName,
+        modelItemId: model.itemId || null,
+        rotation: move.rotation,
+        translation: move.translation,
+        name,
+      }),
+    },
+  );
+  if (!res.ok) throw await toApiError(res, "The fitted model could not be saved");
+  return (await safeJson<{ protocolId: string; label: string }>(res)) as { protocolId: string; label: string };
+}
+
 export async function getVolumeSurfaceMesh(
   projectId: Id,
   protocolId: Id,
