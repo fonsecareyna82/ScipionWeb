@@ -673,7 +673,12 @@ const defaultService: ProjectService = {
     model: { protocolId: string; outputName: string; itemId?: string | null },
     move: api.AtomicModelMove,
     name: string,
-  ) => api.saveAtomicModelFit(toId(projectId), toId(protocolId), outputName, volumeId, model, move, name),
+  ) => api.saveAtomicModelFit(toId(projectId), toId(protocolId), outputName, volumeId, model, move, name)
+    .then((saved) => {
+      // The new run shows in the graph at once
+      requestProjectRefresh(projectId);
+      return saved;
+    }),
 
   getVolumeSurfaceMesh(
     projectId,
