@@ -42,6 +42,7 @@ import ExternalWindowPortal, {
 
 import { MetadataViewer } from "./metadata-viewer";
 import VolumeViewer from "./volume-viewer";
+import { isAtomicModelOutputClass } from "./atomic-model-preview";
 import AtomicModelViewer from "./atomic-model-viewer";
 import { ImagePreviewDialog, type ImagePreviewSource } from "./image-preview-dialog";
 import Coords2dViewer, { type Coords2dDataSource } from "./coords2d-viewer";
@@ -80,10 +81,7 @@ function isVolumeKind(k?: string) {
 }
 
 // Atomic models (PDB/mmCIF files), one or a set of them
-function isAtomicModelKind(k?: string) {
-  const s = normalizedKind(k);
-  return s === "atomstruct" || s === "pdbfile" || s === "atomstructflex" || s === "setofatomstructs" || s === "setofpdbs";
-}
+const isAtomicModelKind = isAtomicModelOutputClass;
 
 // One 2D image (e.g. a 2D mask): shown in the image dialog, from its only slice
 function isSingleImageKind(k?: string) {

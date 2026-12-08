@@ -6,10 +6,19 @@ import ProtocolOutputsPanel from "@/components/protocol/ProtocolOutputsPanel";
 const mockFetchOutputPreview = vi.fn();
 const mockResolveAnalyzeViewer = vi.fn();
 
+const mockFetchOutputAtomicModels = vi.fn();
+const mockFetchAtomicModelAlone = vi.fn();
+
 const mockProjectService = {
   fetchOutputPreview: mockFetchOutputPreview,
   resolveAnalyzeViewer: mockResolveAnalyzeViewer,
+  fetchOutputAtomicModels: mockFetchOutputAtomicModels,
+  fetchAtomicModelAlone: mockFetchAtomicModelAlone,
 };
+
+vi.mock("@/components/analyze/atomic-model-view", () => ({
+  default: ({ model }: { model: { fileName: string } }) => <div data-testid="atomic-model-3d">{model.fileName}</div>,
+}));
 
 vi.mock("@/ProjectServiceContext", () => ({
   useProjectService: () => mockProjectService,
@@ -118,6 +127,21 @@ describe("ProtocolOutputsPanel", () => {
     expect(
       mockResolveAnalyzeViewer,
     ).not.toHaveBeenCalled();
+  });
+
+  it("draws an atomic model output in 3D instead of asking for a file preview", async () => {
+    mockFetchOutputAtomicModels.mockResolvedValue([{ itemId: null, fileName: "fitted.cif" }]);
+    mockFetchAtomicModelAlone.mockResolvedValue({
+      fileName: "fitted.cif", atomCount: 1200, chains: ["A", "B"], modelCount: 1,
+    });
+    renderComponent({
+      outputsFromApi: [{ outputName: "outputAtomStruct", info: "AtomStruct", pointerClass: "AtomStruct" }],
+    });
+
+    expect(await screen.findByTestId("atomic-model-3d")).toHaveTextContent("fitted.cif");
+    expect(screen.getByText(/1,200 atoms in 2 chains/)).toBeInTheDocument();
+    expect(mockFetchAtomicModelAlone).toHaveBeenCalledWith(1, 2, "outputAtomStruct", null);
+    expect(mockFetchOutputPreview).not.toHaveBeenCalled();
   });
 
   it("shows an error when projectId or protocolId is missing", async () => {

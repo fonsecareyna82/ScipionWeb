@@ -4,6 +4,7 @@ import { Box, Button, CircularProgress, Typography } from "@mui/material";
 
 import { useProjectService } from "@/ProjectServiceContext";
 import AnalyzeOutputDialog from "@/components/analyze/analyze-output-dialog";
+import AtomicModelPreview, { isAtomicModelOutputClass } from "@/components/analyze/atomic-model-preview";
 import {
     getOutputClassName,
     isScalarOutputClass,
@@ -142,6 +143,14 @@ export default function ProtocolOutputsPanel({
             setPreviewError(null);
             setPreviewLoading(false);
             setSqliteTable(null);
+            return;
+        }
+
+        // An atomic model is drawn here in 3D from its atoms, not from a file preview
+        if (isAtomicModelOutputClass(activeOutput.className)) {
+            setPreviewData(null);
+            setPreviewError(null);
+            setPreviewLoading(false);
             return;
         }
 
@@ -342,6 +351,16 @@ export default function ProtocolOutputsPanel({
                         {activeOutput.name}
                     </Typography>
                 </Box>
+            );
+        }
+
+        if (isAtomicModelOutputClass(activeOutput.className)) {
+            return (
+                <AtomicModelPreview
+                    projectId={Number(projectId)}
+                    protocolId={Number(protocolId)}
+                    outputName={activeOutput.name}
+                />
             );
         }
 
@@ -849,7 +868,7 @@ export default function ProtocolOutputsPanel({
                     </Box>
                 );
         }
-    }, [activeOutput, previewLoading, previewError, previewData]);
+    }, [activeOutput, previewLoading, previewError, previewData, projectId, protocolId]);
 
     return (
         <>
