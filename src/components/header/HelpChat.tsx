@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { BookOpen, ChevronDown, FileText, History, Trash2, CircleAlert, ExternalLink, MessageCircleQuestionMark, RotateCcw, SendHorizontal,
   SlidersHorizontal, Sparkles, Workflow, X, CheckCircle2, Circle, CircleDashed, CircleMinus, GraduationCap, Hand, Loader2,
   LocateFixed, XCircle } from "lucide-react";
@@ -10,7 +10,7 @@ import {
   type HelpComparisonCard, type HelpLogPlace, type HelpRelaunchMode, type HelpReportCard, type HelpSubsetCard,
   type HelpSubsetCondition, type HelpTemplateCard, type HelpTemplateOptions, type HelpSubworkflowCard, type HelpTagCard,
   type HelpRenameCard, type HelpScheduleCard, type HelpManyCard, type HelpFocusCard, type HelpOpenProjectCard, type HelpNewProjectCard, type HelpWatchCard, type HelpAlertCard, type HelpCleanCard, type HelpAddImportCard, type HelpUnionCard, type HelpResultCard, type HelpShareCard, type HelpShareLevel, type HelpShareMatch, type HelpPluginInstallCard, type HelpPluginUninstallCard,
-  type HelpCustomCard,
+  type HelpCustomCard, type HelpViewOutputCard,
   type HelpConversationSummary, type HelpTurn, type HelpChatMode, type HelpTutorialCard, type HelpTutorialState,
 } from "@/api/helpChat";
 import { useNavigate } from "react-router-dom";
@@ -26,6 +26,8 @@ type Message =
 
 // The newest answer of the chat (the tutor's progress shows open only there)
 const LatestAnswer = createContext(true);
+// The viewers (3D and all) load only when an output is opened from the chat
+const AnalyzeOutputDialog = lazy(() => import("@/components/analyze/analyze-output-dialog"));
 
 // An answer from an earlier conversation: its cards show what was proposed, but nothing can be applied from them
 const CardsReadOnly = createContext(false);
@@ -1990,6 +1992,41 @@ function OpenProjectCard({ card }: { card: HelpOpenProjectCard }) {
   );
 }
 
+/** An output the assistant opened: the web's viewer opens at once for the latest answer, and again with the button. */
+function ViewOutputCard({ card }: { card: HelpViewOutputCard }) {
+  const latest = useContext(LatestAnswer);
+  const readOnly = useContext(CardsReadOnly);
+  const [open, setOpen] = useState(false);
+  const shownRef = useRef(false);
+  useEffect(() => {
+    if (shownRef.current || !latest || readOnly) return;
+    shownRef.current = true;
+    setOpen(true);
+  }, [latest, readOnly]);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}
+              className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-blue-300 px-3 py-1.5 text-[14px] font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-800 dark:text-blue-300 dark:hover:bg-blue-950/40">
+        <ExternalLink className="h-4 w-4" aria-hidden="true" />
+        Open {card.outputName} of #{card.protocolId}
+      </button>
+      {open && (
+        <Suspense fallback={null}>
+          <AnalyzeOutputDialog
+            open
+            onClose={() => setOpen(false)}
+            projectId={card.projectId}
+            protocolId={Number(card.protocolId)}
+            protocolLabel={card.label}
+            outputName={card.outputName}
+            outputRaw={{ outputName: card.outputName, pointerClass: card.className }}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 function FocusCard({ card }: { card: HelpFocusCard }) {
   const latest = useContext(LatestAnswer);
   const readOnly = useContext(CardsReadOnly);
@@ -2130,6 +2167,8 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
         {answer.cards.map((card, index) => card.kind === "comparison"
           ? <ComparisonCard key={`c${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind === "focus" ? <FocusCard key={`f${index}`} card={card} /> : null)}
+        {answer.cards.map((card, index) => card.kind === "viewOutput"
+          ? <ViewOutputCard key={`v${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind === "openProject"
           ? <OpenProjectCard key={`p${index}`} card={card} /> : null)}
         {answer.cards.map((card, index) => card.kind !== "action" ? null

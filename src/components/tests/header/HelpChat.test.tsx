@@ -13,6 +13,14 @@ vi.mock("react-router-dom", async (original) => ({
 const registerTaskMock = vi.hoisted(() => vi.fn());
 vi.mock("@/hooks/useProcessingPlugins", () => ({ useOptionalProcessingPlugins: () => ({ registerTask: registerTaskMock }) }));
 // Our file dialog: saving picks the folder /data/out with the name it proposes
+vi.mock("@/components/analyze/analyze-output-dialog", () => ({
+  default: ({ outputName, protocolId, outputRaw, onClose }: any) => (
+    <div data-testid="analyze-output">
+      {`${protocolId}:${outputName}:${outputRaw?.pointerClass}`}
+      <button type="button" onClick={onClose}>Close viewer</button>
+    </div>
+  ),
+}));
 vi.mock("@/components/files/SaveToServerDialog", () => ({
   default: ({ title, defaultFilename, save, onClose }: any) => (
     <div role="dialog" aria-label={title}>
@@ -739,6 +747,15 @@ describe("HelpChat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show #45 ctffind in the graph" }));
     expect(requests).toEqual([focus, focus]);
     off();
+  });
+  it("opens the output it was asked to show in the web's viewer, and again from the button", async () => {
+    await proposal({ kind: "viewOutput", projectId: 7, protocolId: "219", label: "import atomic structure",
+                     outputName: "outputPdb", className: "AtomStruct" });
+    expect(await screen.findByTestId("analyze-output")).toHaveTextContent("219:outputPdb:AtomStruct");
+    fireEvent.click(screen.getByRole("button", { name: "Close viewer" }));
+    expect(screen.queryByTestId("analyze-output")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open outputPdb of #219" }));
+    expect(await screen.findByTestId("analyze-output")).toBeInTheDocument();
   });
   it("makes a new project with its import and opens it", async () => {
     const assign = vi.fn();

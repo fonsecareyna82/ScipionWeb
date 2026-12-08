@@ -42,6 +42,7 @@ export type HelpCard =
   | HelpComparisonCard
   | HelpFocusCard
   | HelpOpenProjectCard
+  | HelpViewOutputCard
   | HelpTutorialCard
   | HelpChoicesCard
   | HelpActionCard;
@@ -57,6 +58,9 @@ export type HelpTutorialCard = { kind: "tutorial"; projectId: number; road: "spa
 export type HelpFocusCard = { kind: "focus"; projectId: number; protocolId: string; label: string };
 // A project the assistant opened for the user: the page goes to it
 export type HelpOpenProjectCard = { kind: "openProject"; projectId: number; name: string };
+// An output the assistant opened for the user in the web's own viewer (the one "Analyze output" opens)
+export type HelpViewOutputCard = { kind: "viewOutput"; projectId: number; protocolId: string; label: string;
+  outputName: string; className: string; itemClassName?: string | null };
 
 // Protocols side by side: the parameters that differ, the outputs' sizes, how long each ran
 export type HelpComparisonCard = {
