@@ -5,6 +5,9 @@ import {
     atomicModelCentre,
     atomicMoveFrameMatrix,
     atomicBFactorRange,
+    atomInPart,
+    atomicPartJoins,
+    atomicPartPivot,
     composeAtomicMoves,
     movedAtomPositions,
     buildAtomicModelObject,
@@ -126,11 +129,10 @@ describe("atomic model in the 3D view", () => {
     it("moves each chain by its own move and draws only the links asked for", () => {
         const twoChains = { ...model, chainIndex: [0, 0, 0, 1] };
         const shiftB = shiftAtomicMove(IDENTITY_ATOMIC_MOVE, new THREE.Vector3(0, 0, 5));
-        const moved = movedAtomPositions(twoChains, [IDENTITY_ATOMIC_MOVE, shiftB]);
+        const moved = movedAtomPositions(twoChains, [{ part: { kind: "chain", chain: 1 }, move: shiftB }]);
         expect(Array.from(moved)).toEqual([10, 10, 10, 13.8, 10, 10, 13.8, 13.8, 10, 60, 60, 65].map(Math.fround));
         expect(movedAtomPositions(twoChains, [])).toBe(twoChains.positions);
         expect(atomicModelCentre({ positions: moved, chainIndex: twoChains.chainIndex }, 1).toArray()).toEqual([60, 60, 65]);
-
         const turn = turnAtomicMove(IDENTITY_ATOMIC_MOVE, new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2), new THREE.Vector3());
         const both = composeAtomicMoves(shiftB, turn);
         expect(both.translation.map((v) => Math.round(v * 1e9) / 1e9 + 0)).toEqual([0, 0, 5]);
@@ -143,5 +145,52 @@ describe("atomic model in the 3D view", () => {
         expect((all.children[0] as THREE.InstancedMesh).count).toBe(4);
         expect((first.children[0] as THREE.InstancedMesh).count).toBe(2);
         expect(buildAtomicModelObject(twoChains, frame, style, [], () => false).children).toHaveLength(0);
+    });
+
+    // One chain of four residues along x, 3.8 Å apart, with N, CA and C each
+    const chainModel = (() => {
+        const positions: number[] = [];
+        const atomNames: string[] = [];
+        const residueNumbers: number[] = [];
+        for (let residue = 1; residue <= 4; residue++) {
+            const x = (residue - 1) * 3.8;
+            positions.push(x - 1.2, 0, 0, x, 0, 0, x + 1.2, 0, 0);
+            atomNames.push("N", "CA", "C");
+            residueNumbers.push(residue, residue, residue);
+        }
+        return {
+            positions, atomNames, residueNumbers, chainIndex: positions.map(() => 0).slice(0, 12),
+            elements: atomNames.map(() => "C"), bonds: [], backbone: [], samplingRate: 1,
+        };
+    })();
+
+    it("chooses ranges of residues and the sides of a hinge", () => {
+        const inPart = (part: any) => chainModel.atomNames.map((_, atom) => atomInPart(chainModel, atom, part));
+        expect(inPart({ kind: "residues", chain: 0, first: 2, last: 3 })).toEqual([false, false, false, true, true, true, true, true, true, false, false, false]);
+        // After residue 2: its C and the residues after; the hinge's N and CA stay
+        expect(inPart({ kind: "hinge", chain: 0, hinge: 2, side: "after" })).toEqual([false, false, false, false, false, true, true, true, true, true, true, true]);
+        expect(inPart({ kind: "hinge", chain: 0, hinge: 2, side: "before" })).toEqual([true, true, true, true, false, false, false, false, false, false, false, false]);
+        expect(inPart({ kind: "chain", chain: 1 }).some(Boolean)).toBe(false);
+        // A hinge turns about its alpha carbon
+        expect(atomicPartPivot(chainModel, { kind: "hinge", chain: 0, hinge: 2, side: "after" }).toArray()).toEqual([3.8, 0, 0]);
+        expect(atomicPartPivot(chainModel, { kind: "residues", chain: 0, first: 4, last: 4 }).x).toBeCloseTo(11.4);
+    });
+
+    it("keeps a chain joined at a hinge and measures the joins of a moved range", () => {
+        const half = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+        const hinge = { kind: "hinge" as const, chain: 0, hinge: 2, side: "after" as const };
+        const turn = turnAtomicMove(IDENTITY_ATOMIC_MOVE, half, atomicPartPivot(chainModel, hinge));
+        const turned = movedAtomPositions(chainModel, [{ part: hinge, move: turn }]);
+        // CA of the hinge to its C: still 1.2 Å
+        const ca = new THREE.Vector3(turned[3], turned[4], turned[5]);
+        const c = new THREE.Vector3(turned[6], turned[7], turned[8]);
+        expect(ca.distanceTo(c)).toBeCloseTo(1.2, 5);
+
+        const block = { kind: "residues" as const, chain: 0, first: 2, last: 3 };
+        expect(atomicPartJoins(chainModel, block).map((join) => [join.from, join.to, Math.round(join.distance * 100) / 100])).toEqual([[1, 2, 1.4], [3, 4, 1.4]]);
+        const shifted = movedAtomPositions(chainModel, [{ part: block, move: shiftAtomicMove(IDENTITY_ATOMIC_MOVE, new THREE.Vector3(0, 3, 0)) }]);
+        const joins = atomicPartJoins({ ...chainModel, positions: shifted }, block);
+        expect(joins.map((join) => Math.round(join.distance * 100) / 100)).toEqual([3.31, 3.31]);
+        expect(atomicPartJoins(chainModel, { kind: "chain", chain: 0 })).toEqual([]);
     });
 });

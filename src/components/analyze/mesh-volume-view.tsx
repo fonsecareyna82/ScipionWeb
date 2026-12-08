@@ -39,18 +39,19 @@ import {
 import { createClippingCaps } from "./mesh-clipping-caps";
 import {
     IDENTITY_ATOMIC_MOVE,
-    atomicModelCentre,
+    atomInPart,
+    atomicPartPivot,
     atomicMoveFrameMatrix,
     buildAtomicModelObject,
     frameShiftToVoxels,
     meshVoxelFrame,
-    composeAtomicMoves,
     movedAtomPositions,
     shiftAtomicMove,
     turnAtomicMove,
     voxelFrameMatrix,
-    type AtomicChainMoves,
     type AtomicMove,
+    type AtomicMovePart,
+    type AtomicMoveStep,
     type MeshAtomicModel,
     type MeshAtomicStyle,
 } from "./atomic-model-render";
@@ -110,14 +111,14 @@ export type MeshVolumeViewProps = {
     // An atomic model drawn over the map, in the map's voxels
     atomicModel?: MeshAtomicModel | null;
     atomicStyle?: MeshAtomicStyle;
-    // How each chain of the atomic model has been moved by hand (map voxels, by chain index); drawn moved
-    atomicMoves?: AtomicChainMoves | null;
-    // Left drag turns the atomic model about its centre (shift + drag shifts it) instead of the view
+    // The moves made by hand to the atomic model (map voxels), one after the other; drawn moved
+    atomicMoveSteps?: AtomicMoveStep[] | null;
+    // Left drag turns the part of the model chosen about its centre (shift + drag shifts it) instead of the view
     atomicMoveEnabled?: boolean;
-    // The chain (index) the drag moves; the whole model when null
-    atomicMoveChain?: number | null;
-    // Called when a drag of the model ends, with the new moves of the chains
-    onAtomicMoveChange?: (moves: AtomicChainMoves) => void;
+    // What the drag moves: the whole model when not given. A hinge only turns, about its residue
+    atomicMovePart?: AtomicMovePart | null;
+    // Called when a drag of the model ends, with the move it made
+    onAtomicMoveChange?: (step: AtomicMoveStep) => void;
     autoRotate?: boolean;
     displayMode?: "surface" | "mesh";
     autoRotateSpeed?: number;
@@ -795,9 +796,9 @@ export default function MeshVolumeView({
     angularSpikeLength = 0.4,
     atomicModel = null,
     atomicStyle = DEFAULT_ATOMIC_STYLE,
-    atomicMoves = null,
+    atomicMoveSteps = null,
     atomicMoveEnabled = false,
-    atomicMoveChain = null,
+    atomicMovePart = null,
     onAtomicMoveChange,
     autoRotate = false,
     autoRotateSpeed = 3.8,
@@ -870,10 +871,10 @@ export default function MeshVolumeView({
     atomicStyleRef.current = atomicStyle;
     // The moves of the chains (drawn with the atoms), and the move of the drag going on (drawn as a matrix of
     // the dragged atoms until the drag ends and the new moves come back)
-    const atomicMovesRef = useRef(atomicMoves);
-    atomicMovesRef.current = atomicMoves;
-    const atomicMoveChainRef = useRef(atomicMoveChain);
-    atomicMoveChainRef.current = atomicMoveChain;
+    const atomicMoveStepsRef = useRef(atomicMoveSteps);
+    atomicMoveStepsRef.current = atomicMoveSteps;
+    const atomicMovePartRef = useRef<AtomicMovePart>(atomicMovePart ?? { kind: "model" });
+    atomicMovePartRef.current = atomicMovePart ?? { kind: "model" };
     const liveMoveRef = useRef<AtomicMove>(IDENTITY_ATOMIC_MOVE);
     const applyLiveMoveRef = useRef<() => void>(() => undefined);
     const atomicMoveEnabledRef = useRef(atomicMoveEnabled);
@@ -952,7 +953,7 @@ export default function MeshVolumeView({
     useEffect(() => {
         liveMoveRef.current = IDENTITY_ATOMIC_MOVE;
         applyAtomicRef.current();
-    }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy, atomicMoves, atomicMoveChain]);
+    }, [atomicModel, atomicStyle.representation, atomicStyle.colorBy, atomicMoveSteps, atomicMovePart]);
 
     useEffect(() => {
         const host = hostRef.current;
@@ -1522,16 +1523,17 @@ export default function MeshVolumeView({
                 const atomic = atomicModelRef.current;
                 const frame = meshVoxelFrame(meshRef.current);
                 if (atomic && frame && atomic.positions.length > 0) {
-                    const moved = { ...atomic, positions: movedAtomPositions(atomic, atomicMovesRef.current) };
-                    const chain = atomicMoveChainRef.current;
-                    if (chain == null) {
+                    const moved = { ...atomic, positions: movedAtomPositions(atomic, atomicMoveStepsRef.current) };
+                    const part = atomicMovePartRef.current;
+                    if (part.kind === "model") {
                         draggedAtoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes));
                     } else {
-                        const inChain = (atom: number) => Number(atomic.chainIndex[atom]) === chain;
+                        // Links with an atom on each side stay with the rest until the drag ends
+                        const inPart = (atom: number) => atomInPart(atomic, atom, part);
                         atoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
-                            (first, second) => !(inChain(first) && inChain(second))));
+                            (first, second) => !(inPart(first) && inPart(second))));
                         draggedAtoms.add(buildAtomicModelObject(moved, frame, atomicStyleRef.current, worldClipPlanes,
-                            (first, second) => inChain(first) && inChain(second)));
+                            (first, second) => inPart(first) && inPart(second)));
                     }
                 }
                 requestRender();
@@ -1655,12 +1657,15 @@ export default function MeshVolumeView({
                 event.preventDefault();
 
                 const movesModel = atomicMoveEnabledRef.current && !!atomicModelRef.current;
+                const part = atomicMovePartRef.current;
+                // A hinge only turns: shifting it would pull the chain apart
+                const shifts = event.shiftKey && part.kind !== "hinge";
                 dragState = {
-                    kind: movesModel ? (event.shiftKey ? "shiftModel" : "turnModel") : "rotate",
+                    kind: movesModel ? (shifts ? "shiftModel" : "turnModel") : "rotate",
                     centre: movesModel
-                        ? atomicModelCentre(
-                            { ...atomicModelRef.current!, positions: movedAtomPositions(atomicModelRef.current!, atomicMovesRef.current) },
-                            atomicMoveChainRef.current ?? null,
+                        ? atomicPartPivot(
+                            { ...atomicModelRef.current!, positions: movedAtomPositions(atomicModelRef.current!, atomicMoveStepsRef.current) },
+                            part,
                         )
                         : undefined,
                     pointerId: event.pointerId,
@@ -1728,20 +1733,9 @@ export default function MeshVolumeView({
                 dragState = null;
                 host.style.cursor = atomicMoveEnabledRef.current ? "move" : "grab";
                 if (endedKind !== "rotate") {
-                    // The drag joins the moves of the chains it moved; drawn as they are until they come back
-                    const atomic = atomicModelRef.current;
-                    const live = liveMoveRef.current;
-                    if (atomic && onAtomicMoveChangeRef.current) {
-                        const chain = atomicMoveChainRef.current;
-                        let chainCount = Math.max(1, atomicMovesRef.current?.length ?? 0);
-                        for (let atom = 0; atom < atomic.chainIndex.length; atom++) {
-                            chainCount = Math.max(chainCount, Number(atomic.chainIndex[atom]) + 1);
-                        }
-                        const moves: AtomicChainMoves = Array.from({ length: chainCount }, (_, index) => {
-                            const current = atomicMovesRef.current?.[index] ?? IDENTITY_ATOMIC_MOVE;
-                            return chain == null || chain === index ? composeAtomicMoves(live, current) : current;
-                        });
-                        onAtomicMoveChangeRef.current(moves);
+                    // The drag is drawn as it is until the new steps come back
+                    if (atomicModelRef.current && onAtomicMoveChangeRef.current) {
+                        onAtomicMoveChangeRef.current({ part: atomicMovePartRef.current, move: liveMoveRef.current });
                     }
                     requestRender();
                     return;

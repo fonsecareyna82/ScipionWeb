@@ -55,7 +55,13 @@ import type { AngularDistribution, AtomicModelForMap, AtomicModelMove, ProjectAt
 import { MetadataViewer } from "./metadata-viewer";
 import ExternalViewersBar from "./ExternalViewersBar";
 import AtomicBFactorLegend from "./atomic-bfactor-legend";
-import { IDENTITY_ATOMIC_MOVE, isIdentityAtomicMove, type AtomicChainMoves } from "./atomic-model-render";
+import {
+  atomicPartJoins,
+  isIdentityAtomicMove,
+  movedAtomPositions,
+  type AtomicMovePart,
+  type AtomicMoveStep,
+} from "./atomic-model-render";
 import {
   MAX_DRAWN_BONDS,
   clampNormalized,
@@ -258,8 +264,11 @@ const HELP_TEXT: Record<string, HelpEntry> = {
     title: "Move by hand",
     text: "Fit the model into the map yourself.",
     options: [
-      ["Move", "the whole model, or one of its chains (the others stay where they are)."],
-      ["Drag", "turns what moves about its centre."],
+      ["Whole model", "moves every atom."],
+      ["One chain", "moves a chain; the others stay where they are."],
+      ["Residues", "moves residues from-to of a chain as a block; the joins with the rest of the chain stretch, and their lengths are shown (refine the model afterwards to mend them)."],
+      ["Hinge", "turns the side of a chain after (or before) a residue about that residue, so the chain stays joined; it only turns."],
+      ["Drag", "turns what moves about its centre (a hinge about its residue)."],
       ["Shift + drag", "shifts it."],
       ["Right drag and wheel", "still move and zoom the view."],
       ["Undo / Reset", "take back the last move, or all of them."],
@@ -803,15 +812,16 @@ export default function VolumeViewer({
   const [atomicData, setAtomicData] = useState<AtomicModelForMap | null>(null);
   const [atomicLoading, setAtomicLoading] = useState(false);
   const [atomicError, setAtomicError] = useState<string | null>(null);
-  // The model moved by hand over the map: the moves of its chains after every drag, to take them back one by one
+  // The model moved by hand over the map: every drag (what it moved and how), to take them back one by one
   const [atomicMoveEnabled, setAtomicMoveEnabled] = useState(false);
-  const [atomicMoveChain, setAtomicMoveChain] = useState<number | null>(null);
-  const [atomicMoves, setAtomicMoves] = useState<AtomicChainMoves[]>([]);
-  const atomicChainMoves = useMemo<AtomicChainMoves>(
-    () => (atomicMoves.length > 0 ? atomicMoves[atomicMoves.length - 1] : []),
-    [atomicMoves],
-  );
-  const atomicMoved = atomicChainMoves.some((move) => !isIdentityAtomicMove(move));
+  const [atomicPartChoice, setAtomicPartChoice] = useState<AtomicPartChoice>(DEFAULT_ATOMIC_PART_CHOICE);
+  const [atomicSteps, setAtomicSteps] = useState<AtomicMoveStep[]>([]);
+  const atomicMoved = atomicSteps.length > 0;
+  const atomicMovePart = useMemo(() => atomicPartFromChoice(atomicPartChoice), [atomicPartChoice]);
+  const atomicJoins = useMemo(() => {
+    if (!atomicData || !atomicMovePart || atomicMovePart.kind !== "residues") return [];
+    return atomicPartJoins({ ...atomicData, positions: movedAtomPositions(atomicData, atomicSteps) }, atomicMovePart);
+  }, [atomicData, atomicMovePart, atomicSteps]);
   const [atomicFitSaving, setAtomicFitSaving] = useState(false);
   const [atomicFitMessage, setAtomicFitMessage] = useState<{ text: string; error: boolean } | null>(null);
   const [atomicStyle, setAtomicStyle] = useState<{ representation: "backbone" | "sticks"; colorBy: "chain" | "element" | "bfactor" }>({
@@ -845,9 +855,9 @@ export default function VolumeViewer({
   useEffect(() => {
     setAtomicData(null);
     setAtomicError(null);
-    setAtomicMoves([]);
+    setAtomicSteps([]);
     setAtomicMoveEnabled(false);
-    setAtomicMoveChain(null);
+    setAtomicPartChoice(DEFAULT_ATOMIC_PART_CHOICE);
     setAtomicFitMessage(null);
     const model = (atomicModels ?? []).find((item) => atomicModelKey(item) === atomicKey);
     if (!atomicKey || !model || selectedId == null || typeof svc?.fetchAtomicModelForVolume !== "function") {
@@ -875,8 +885,10 @@ export default function VolumeViewer({
     };
   }, [atomicKey, atomicModels, selectedId, svc, projectId, protocolId, outputName]);
 
-  const handleAtomicMoveChange = useCallback((moves: AtomicChainMoves) => {
-    setAtomicMoves((history) => [...history, moves]);
+  const handleAtomicMoveChange = useCallback((step: AtomicMoveStep) => {
+    // A click without a drag moves nothing
+    if (isIdentityAtomicMove(step.move)) return;
+    setAtomicSteps((steps) => [...steps, step]);
     setAtomicFitMessage(null);
   }, []);
 
@@ -893,7 +905,7 @@ export default function VolumeViewer({
           outputName,
           selectedId,
           { protocolId: model.protocolId, outputName: model.outputName, itemId: model.itemId },
-          atomicFitRequest(atomicChainMoves, atomicData?.chains ?? []),
+          atomicFitRequest(atomicSteps, atomicData?.chains ?? []),
           name,
         );
         setAtomicFitMessage({
@@ -906,7 +918,7 @@ export default function VolumeViewer({
         setAtomicFitSaving(false);
       }
     },
-    [atomicModels, atomicKey, selectedId, svc, projectId, protocolId, outputName, atomicChainMoves, atomicData],
+    [atomicModels, atomicKey, selectedId, svc, projectId, protocolId, outputName, atomicSteps, atomicData],
   );
 
   const needsHistogram =
@@ -3083,9 +3095,9 @@ export default function VolumeViewer({
                   angularSpikeLength={angularSpikeLength}
                   atomicModel={atomicKey ? atomicData : null}
                   atomicStyle={atomicStyle}
-                  atomicMoves={atomicChainMoves}
-                  atomicMoveChain={atomicMoveChain}
-                  atomicMoveEnabled={atomicMoveEnabled && !!atomicKey && !!atomicData}
+                  atomicMoveSteps={atomicSteps}
+                  atomicMovePart={atomicMovePart}
+                  atomicMoveEnabled={atomicMoveEnabled && !!atomicKey && !!atomicData && !!atomicMovePart}
                   onAtomicMoveChange={handleAtomicMoveChange}
                   renderStyle={meshStyle3d}
                   lengthScale={meshLengthScale}
@@ -4158,11 +4170,13 @@ export default function VolumeViewer({
                               moveEnabled={atomicMoveEnabled}
                               onMoveEnabledChange={setAtomicMoveEnabled}
                               moved={atomicMoved}
-                              moveChain={atomicMoveChain}
-                              onMoveChainChange={setAtomicMoveChain}
-                              canUndo={atomicMoves.length > 0}
-                              onUndo={() => setAtomicMoves((moves) => moves.slice(0, -1))}
-                              onReset={() => setAtomicMoves([])}
+                              partChoice={atomicPartChoice}
+                              onPartChoiceChange={setAtomicPartChoice}
+                              partValid={!!atomicMovePart}
+                              joins={atomicJoins}
+                              canUndo={atomicSteps.length > 0}
+                              onUndo={() => setAtomicSteps((steps) => steps.slice(0, -1))}
+                              onReset={() => setAtomicSteps([])}
                               canSave={typeof svc?.saveAtomicModelFit === "function"}
                               saving={atomicFitSaving}
                               saveMessage={atomicFitMessage}
@@ -6449,22 +6463,62 @@ function SectionTitle({ title }: { title: string }) {
   );
 }
 
-/** What the API is sent for the moves of the chains: one move for the whole model when all chains moved alike,
- * else the chains that moved, each with its own. */
-function atomicFitRequest(moves: AtomicChainMoves, chains: string[]): AtomicModelMove {
-  const count = Math.max(chains.length, moves.length);
-  const all = Array.from({ length: count }, (_, index) => moves[index] ?? IDENTITY_ATOMIC_MOVE);
-  const first = all[0] ?? IDENTITY_ATOMIC_MOVE;
-  const same = (a: number[], b: number[]) => a.every((value, index) => Math.abs(value - b[index]) < 1e-9);
-  if (all.every((move) => same(move.rotation, first.rotation) && same(move.translation, first.translation))) {
-    return { rotation: first.rotation, translation: first.translation };
+/** What the part of the model to move is, as chosen in the controls (residue numbers as typed). */
+type AtomicPartChoice = {
+  kind: "model" | "chain" | "residues" | "hinge";
+  chain: number;
+  first: string;
+  last: string;
+  hinge: string;
+  side: "after" | "before";
+};
+
+const DEFAULT_ATOMIC_PART_CHOICE: AtomicPartChoice = { kind: "model", chain: 0, first: "", last: "", hinge: "", side: "after" };
+
+function residueNumber(text: string): number | null {
+  const value = Number(text.trim());
+  return text.trim() !== "" && Number.isInteger(value) ? value : null;
+}
+
+/** The part the choice names, or null while it is not complete (an empty or reversed range). */
+function atomicPartFromChoice(choice: AtomicPartChoice): AtomicMovePart | null {
+  if (choice.kind === "model") return { kind: "model" };
+  if (choice.kind === "chain") return { kind: "chain", chain: choice.chain };
+  if (choice.kind === "residues") {
+    const first = residueNumber(choice.first);
+    const last = residueNumber(choice.last);
+    return first != null && last != null && first <= last ? { kind: "residues", chain: choice.chain, first, last } : null;
   }
+  const hinge = residueNumber(choice.hinge);
+  return hinge != null ? { kind: "hinge", chain: choice.chain, hinge, side: choice.side } : null;
+}
+
+/** The first and last residue numbers of a chain. */
+function chainResidueRange(data: AtomicModelForMap, chain: number): [number, number] | null {
+  let first = Infinity;
+  let last = -Infinity;
+  for (let atom = 0; atom < data.chainIndex.length; atom++) {
+    if (Number(data.chainIndex[atom]) !== chain) continue;
+    const residue = Number(data.residueNumbers[atom]);
+    if (!Number.isFinite(residue)) continue;
+    first = Math.min(first, residue);
+    last = Math.max(last, residue);
+  }
+  return Number.isFinite(first) ? [first, last] : null;
+}
+
+/** What the API is sent: the moves made, in order, each with the part it moved (chains by name). */
+function atomicFitRequest(steps: AtomicMoveStep[], chains: string[]): AtomicModelMove {
   return {
-    rotation: IDENTITY_ATOMIC_MOVE.rotation,
-    translation: IDENTITY_ATOMIC_MOVE.translation,
-    chains: all.flatMap((move, index) =>
-      isIdentityAtomicMove(move) ? [] : [{ chain: chains[index] ?? String(index), rotation: move.rotation, translation: move.translation }],
-    ),
+    rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+    translation: [0, 0, 0],
+    steps: steps.map(({ part, move }) => ({
+      ...(part.kind === "model" ? {} : { chain: chains[part.chain] ?? String(part.chain) }),
+      ...(part.kind === "residues" ? { first: part.first, last: part.last } : {}),
+      ...(part.kind === "hinge" ? { hinge: part.hinge, side: part.side } : {}),
+      rotation: move.rotation,
+      translation: move.translation,
+    })),
   };
 }
 
@@ -6487,8 +6541,10 @@ function AtomicModelControls({
   moveEnabled,
   onMoveEnabledChange,
   moved,
-  moveChain,
-  onMoveChainChange,
+  partChoice,
+  onPartChoiceChange,
+  partValid,
+  joins,
   canUndo,
   onUndo,
   onReset,
@@ -6510,8 +6566,10 @@ function AtomicModelControls({
   moveEnabled: boolean;
   onMoveEnabledChange: (enabled: boolean) => void;
   moved: boolean;
-  moveChain: number | null;
-  onMoveChainChange: (chain: number | null) => void;
+  partChoice: AtomicPartChoice;
+  onPartChoiceChange: (choice: AtomicPartChoice) => void;
+  partValid: boolean;
+  joins: { from: number; to: number; distance: number }[];
   canUndo: boolean;
   onUndo: () => void;
   onReset: () => void;
@@ -6626,36 +6684,25 @@ function AtomicModelControls({
               />
             }
           />
-          {moveEnabled && data.chains.length > 1 && (
-            <ParamRow
-              label="Move"
-              helpKey="atomicMove3d"
-              onHelp={onHelp}
-              control={
-                <TextField
-                  size="small"
-                  select
-                  value={moveChain == null ? "" : String(moveChain)}
-                  onChange={(event) => onMoveChainChange(event.target.value === "" ? null : Number(event.target.value))}
-                  SelectProps={{
-                    displayEmpty: true,
-                    MenuProps: { disablePortal: true },
-                    SelectDisplayProps: { "aria-label": "Part of the model to move" } as React.HTMLAttributes<HTMLDivElement>,
-                  }}
-                >
-                  <MenuItem value="">Whole model</MenuItem>
-                  {data.chains.map((chain, index) => (
-                    <MenuItem key={`${chain}-${index}`} value={String(index)}>{`Chain ${chain}`}</MenuItem>
-                  ))}
-                </TextField>
-              }
-            />
+          {moveEnabled && (
+            <AtomicPartControls data={data} choice={partChoice} onChange={onPartChoiceChange} onHelp={onHelp} />
           )}
           {moveEnabled && (
+            <Typography variant="body2" color={partValid ? "text.secondary" : "error"} sx={{ fontSize: 13.5 }}>
+              {!partValid
+                ? partChoice.kind === "hinge"
+                  ? "Type the number of the hinge residue."
+                  : "Type the first and last residues (the first not after the last)."
+                : partChoice.kind === "hinge"
+                  ? `Drag to turn chain ${data.chains[partChoice.chain] ?? ""} ${partChoice.side} residue ${partChoice.hinge} about it.`
+                  : "Drag to turn it, shift + drag to shift it."}
+            </Typography>
+          )}
+          {moveEnabled && joins.length > 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
-              {moveChain == null || !data.chains[moveChain]
-                ? "Drag to turn the model, shift + drag to shift it."
-                : `Drag to turn chain ${data.chains[moveChain]}, shift + drag to shift it.`}
+              {"Joins with the rest of the chain: " +
+                joins.map((join) => `${join.from}–${join.to} ${join.distance.toFixed(2)} Å`).join(", ") +
+                " (a peptide bond is 1.33 Å)."}
             </Typography>
           )}
           {(moveEnabled || moved) && (
@@ -6921,6 +6968,123 @@ function ResolutionColorControls({
         <Typography variant="body2" color="text.secondary" sx={{ fontSize: 13.5 }}>
           {note}
         </Typography>
+      )}
+    </>
+  );
+}
+
+// What the drag moves: the whole model, a chain, residues of a chain or the side of a hinge
+function AtomicPartControls({
+  data,
+  choice,
+  onChange,
+  onHelp,
+}: {
+  data: AtomicModelForMap;
+  choice: AtomicPartChoice;
+  onChange: (choice: AtomicPartChoice) => void;
+  onHelp: (key: string) => (e: React.MouseEvent<HTMLElement>) => void;
+}) {
+  // A new chain or kind starts from the residues of the chain
+  const withDefaults = (next: AtomicPartChoice): AtomicPartChoice => {
+    const range = chainResidueRange(data, next.chain);
+    if (!range) return next;
+    return {
+      ...next,
+      first: String(range[0]),
+      last: String(range[1]),
+      hinge: String(Math.round((range[0] + range[1]) / 2)),
+    };
+  };
+  const selectProps = (label: string) => ({
+    MenuProps: { disablePortal: true },
+    SelectDisplayProps: { "aria-label": label } as React.HTMLAttributes<HTMLDivElement>,
+  });
+  const numberField = (label: string, value: string, key: "first" | "last" | "hinge") => (
+    <TextField
+      size="small"
+      value={value}
+      onChange={(event) => onChange({ ...choice, [key]: event.target.value })}
+      slotProps={{ htmlInput: { inputMode: "numeric", "aria-label": label }, input: { sx: { fontSize: 15.5 } } }}
+      sx={{ width: 90 }}
+    />
+  );
+  return (
+    <>
+      <ParamRow
+        label="Move"
+        helpKey="atomicMove3d"
+        onHelp={onHelp}
+        control={
+          <TextField
+            size="small"
+            select
+            value={choice.kind}
+            onChange={(event) => onChange(withDefaults({ ...choice, kind: event.target.value as AtomicPartChoice["kind"] }))}
+            SelectProps={selectProps("Part of the model to move")}
+          >
+            <MenuItem value="model">Whole model</MenuItem>
+            <MenuItem value="chain">One chain</MenuItem>
+            <MenuItem value="residues">Residues of a chain</MenuItem>
+            <MenuItem value="hinge">Hinge of a chain</MenuItem>
+          </TextField>
+        }
+      />
+      {choice.kind !== "model" && (
+        <ParamRow
+          label="Chain"
+          helpKey="atomicMove3d"
+          onHelp={onHelp}
+          control={
+            <TextField
+              size="small"
+              select
+              value={String(choice.chain)}
+              onChange={(event) => onChange(withDefaults({ ...choice, chain: Number(event.target.value) }))}
+              SelectProps={selectProps("Chain to move")}
+            >
+              {data.chains.map((chain, index) => (
+                <MenuItem key={`${chain}-${index}`} value={String(index)}>{`Chain ${chain}`}</MenuItem>
+              ))}
+            </TextField>
+          }
+        />
+      )}
+      {choice.kind === "residues" && (
+        <ParamRow
+          label="Residues"
+          helpKey="atomicMove3d"
+          onHelp={onHelp}
+          control={
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
+              {numberField("First residue", choice.first, "first")}
+              <Typography sx={{ fontSize: 13.5 }}>to</Typography>
+              {numberField("Last residue", choice.last, "last")}
+            </Box>
+          }
+        />
+      )}
+      {choice.kind === "hinge" && (
+        <>
+          <ParamRow label="Hinge residue" helpKey="atomicMove3d" onHelp={onHelp} control={numberField("Hinge residue", choice.hinge, "hinge")} />
+          <ParamRow
+            label="Turns"
+            helpKey="atomicMove3d"
+            onHelp={onHelp}
+            control={
+              <ToggleButtonGroup
+                size="small"
+                exclusive
+                value={choice.side}
+                onChange={(_, value) => value && onChange({ ...choice, side: value })}
+                aria-label="Side of the hinge that turns"
+              >
+                <ToggleButton value="after" sx={{ textTransform: "none", fontSize: 13.5 }}>after it</ToggleButton>
+                <ToggleButton value="before" sx={{ textTransform: "none", fontSize: 13.5 }}>before it</ToggleButton>
+              </ToggleButtonGroup>
+            }
+          />
+        </>
       )}
     </>
   );

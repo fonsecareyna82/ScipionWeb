@@ -13,6 +13,9 @@ export type MeshAtomicModel = {
     samplingRate: number;
     // How much each atom moves (Å²), as written in the file
     bFactors?: ArrayLike<number>;
+    // The residue (author number) and name of each atom, to move parts of a chain
+    residueNumbers?: ArrayLike<number>;
+    atomNames?: string[];
 };
 
 export type MeshAtomicStyle = {
@@ -123,31 +126,120 @@ export function composeAtomicMoves(after: AtomicMove, first: AtomicMove): Atomic
     return cleanRotation(moveFromMatrix(moveMatrix(after).multiply(moveMatrix(first))));
 }
 
-/** The move of each chain (by chain index); chains without one stay where they are. */
-export type AtomicChainMoves = AtomicMove[];
+/** What a move by hand moves: the whole model, a chain (by index), residues first-last of a chain (author
+ * numbers), or the side of a chain after (or before) a hinge residue, which turns about its alpha carbon so
+ * the chain stays joined there. */
+export type AtomicMovePart =
+    | { kind: "model" }
+    | { kind: "chain"; chain: number }
+    | { kind: "residues"; chain: number; first: number; last: number }
+    | { kind: "hinge"; chain: number; hinge: number; side: "after" | "before" };
 
-export function chainMoveOf(moves: AtomicChainMoves | null | undefined, chain: number): AtomicMove {
-    return moves?.[chain] ?? IDENTITY_ATOMIC_MOVE;
+/** One drag: what it moved and how. The model is moved by its steps, one after the other. */
+export type AtomicMoveStep = { part: AtomicMovePart; move: AtomicMove };
+
+// Atoms of the hinge residue that go with the part after it (the carbonyl) or before it (the amide)
+const HINGE_AFTER_ATOMS = new Set(["C", "O", "OXT"]);
+const HINGE_BEFORE_ATOMS = new Set(["N", "H", "H1", "H2", "H3"]);
+
+type PartModel = Pick<MeshAtomicModel, "chainIndex"> & Partial<Pick<MeshAtomicModel, "residueNumbers" | "atomNames">>;
+
+export function atomInPart(model: PartModel, atom: number, part: AtomicMovePart): boolean {
+    if (part.kind === "model") return true;
+    if (Number(model.chainIndex[atom]) !== part.chain) return false;
+    if (part.kind === "chain") return true;
+    const residue = Number(model.residueNumbers?.[atom]);
+    if (!Number.isFinite(residue)) return false;
+    if (part.kind === "residues") return residue >= part.first && residue <= part.last;
+    const name = String(model.atomNames?.[atom] ?? "").trim();
+    if (part.side === "after") return residue > part.hinge || (residue === part.hinge && HINGE_AFTER_ATOMS.has(name));
+    return residue < part.hinge || (residue === part.hinge && HINGE_BEFORE_ATOMS.has(name));
 }
 
-/** The positions (voxels) of the atoms, each moved by the move of its chain. */
+/** The positions (voxels) of the atoms after the steps, one after the other. */
 export function movedAtomPositions(
-    model: Pick<MeshAtomicModel, "positions" | "chainIndex">,
-    moves: AtomicChainMoves | null | undefined,
+    model: Pick<MeshAtomicModel, "positions"> & PartModel,
+    steps: AtomicMoveStep[] | null | undefined,
 ): ArrayLike<number> {
-    if (!moves || moves.every((move) => isIdentityAtomicMove(move))) return model.positions;
+    if (!steps || steps.every((step) => isIdentityAtomicMove(step.move))) return model.positions;
     const total = Math.floor(model.positions.length / 3);
-    const result = new Float32Array(total * 3);
-    for (let atom = 0; atom < total; atom++) {
-        const { rotation: r, translation: t } = chainMoveOf(moves, Number(model.chainIndex[atom]) || 0);
-        const x = Number(model.positions[atom * 3]);
-        const y = Number(model.positions[atom * 3 + 1]);
-        const z = Number(model.positions[atom * 3 + 2]);
-        result[atom * 3] = r[0] * x + r[1] * y + r[2] * z + t[0];
-        result[atom * 3 + 1] = r[3] * x + r[4] * y + r[5] * z + t[1];
-        result[atom * 3 + 2] = r[6] * x + r[7] * y + r[8] * z + t[2];
+    const result = Float32Array.from(model.positions as ArrayLike<number>);
+    for (const step of steps) {
+        if (isIdentityAtomicMove(step.move)) continue;
+        const { rotation: r, translation: t } = step.move;
+        for (let atom = 0; atom < total; atom++) {
+            if (!atomInPart(model, atom, step.part)) continue;
+            const x = result[atom * 3];
+            const y = result[atom * 3 + 1];
+            const z = result[atom * 3 + 2];
+            result[atom * 3] = r[0] * x + r[1] * y + r[2] * z + t[0];
+            result[atom * 3 + 1] = r[3] * x + r[4] * y + r[5] * z + t[1];
+            result[atom * 3 + 2] = r[6] * x + r[7] * y + r[8] * z + t[2];
+        }
     }
     return result;
+}
+
+function findAtom(model: PartModel, chain: number, residue: number, names: string[]): number {
+    for (const name of names) {
+        for (let atom = 0; atom < model.chainIndex.length; atom++) {
+            if (Number(model.chainIndex[atom]) === chain && Number(model.residueNumbers?.[atom]) === residue
+                && String(model.atomNames?.[atom] ?? "").trim() === name) {
+                return atom;
+            }
+        }
+    }
+    return -1;
+}
+
+/** Where a part turns about (voxels): the alpha carbon (or phosphorus) of a hinge, else the centre of its atoms. */
+export function atomicPartPivot(
+    model: Pick<MeshAtomicModel, "positions"> & PartModel,
+    part: AtomicMovePart,
+): THREE.Vector3 {
+    if (part.kind === "hinge") {
+        const atom = findAtom(model, part.chain, part.hinge, ["CA", "P", "C4'"]);
+        if (atom >= 0) {
+            return new THREE.Vector3(
+                Number(model.positions[atom * 3]), Number(model.positions[atom * 3 + 1]), Number(model.positions[atom * 3 + 2]),
+            );
+        }
+    }
+    const centre = new THREE.Vector3();
+    const total = Math.floor(model.positions.length / 3);
+    let count = 0;
+    for (let atom = 0; atom < total; atom++) {
+        if (!atomInPart(model, atom, part)) continue;
+        centre.x += Number(model.positions[atom * 3]);
+        centre.y += Number(model.positions[atom * 3 + 1]);
+        centre.z += Number(model.positions[atom * 3 + 2]);
+        count++;
+    }
+    return count > 0 ? centre.divideScalar(count) : centre;
+}
+
+/** How far apart (Å) the residues at the ends of a range of residues are from their neighbours: the peptide
+ * bond (C to N, 1.33 Å) or the nucleic acid one (O3' to P, 1.6 Å). Only the ends that have a neighbour. */
+export function atomicPartJoins(
+    model: Pick<MeshAtomicModel, "positions" | "samplingRate"> & PartModel,
+    part: AtomicMovePart,
+): { from: number; to: number; distance: number }[] {
+    if (part.kind !== "residues") return [];
+    const joins: { from: number; to: number; distance: number }[] = [];
+    for (const [from, to] of [[part.first - 1, part.first], [part.last, part.last + 1]]) {
+        let a = findAtom(model, part.chain, from, ["C"]);
+        let b = findAtom(model, part.chain, to, ["N"]);
+        if (a < 0 || b < 0) {
+            a = findAtom(model, part.chain, from, ["O3'"]);
+            b = findAtom(model, part.chain, to, ["P"]);
+        }
+        if (a < 0 || b < 0) continue;
+        const dx = Number(model.positions[a * 3]) - Number(model.positions[b * 3]);
+        const dy = Number(model.positions[a * 3 + 1]) - Number(model.positions[b * 3 + 1]);
+        const dz = Number(model.positions[a * 3 + 2]) - Number(model.positions[b * 3 + 2]);
+        joins.push({ from, to, distance: Math.sqrt(dx * dx + dy * dy + dz * dz) * model.samplingRate });
+    }
+    return joins;
 }
 
 /** The move followed by a turn (given in the axes of the map) about the moved centre of the atoms. */

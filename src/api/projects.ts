@@ -3516,6 +3516,17 @@ export interface AtomicModelMove {
   translation: [number, number, number];
   // Chains moved on their own (by chain name), instead of the move above
   chains?: { chain: string; rotation: number[]; translation: [number, number, number] }[];
+  // Moves of parts made after, in order: the whole model (no chain), a chain, residues first-last of a chain,
+  // or the side of a chain after or before a hinge residue
+  steps?: {
+    chain?: string;
+    first?: number;
+    last?: number;
+    hinge?: number;
+    side?: "after" | "before";
+    rotation: number[];
+    translation: [number, number, number];
+  }[];
 }
 
 /** Saves an atomic model moved by hand over a map as a new model of the project (a new run). */
@@ -3541,6 +3552,7 @@ export async function saveAtomicModelFit(
         rotation: move.rotation,
         translation: move.translation,
         chains: move.chains ?? [],
+        steps: move.steps ?? [],
         name,
       }),
     },

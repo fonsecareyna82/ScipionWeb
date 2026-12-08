@@ -74,7 +74,7 @@ vi.mock("../../analyze/gpu-volume-view", () => ({
 const meshCapture = vi.fn(async (_options: { scale: number; transparent: boolean }) => new Blob(["png"], { type: "image/png" }));
 
 vi.mock("../../analyze/mesh-volume-view", () => ({
-    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength, atomicModel, atomicStyle, atomicMoves, atomicMoveChain, atomicMoveEnabled, onAtomicMoveChange }: any) => {
+    default: ({ resetViewKey = 0, cameraCommand, clipBounds, sliceVisibility, renderStyle, colorMode, previewMesh, innerMesh, opacity, captureRef, angularDistribution, angularSpikeLength, atomicModel, atomicStyle, atomicMoveSteps, atomicMovePart, atomicMoveEnabled, onAtomicMoveChange }: any) => {
         if (captureRef) captureRef.current = meshCapture;
         return (
         <div
@@ -88,7 +88,8 @@ vi.mock("../../analyze/mesh-volume-view", () => ({
             data-angular-spike-length={angularSpikeLength ?? ""}
             data-atomic-atoms={atomicModel ? atomicModel.atomCount : 0}
             data-atomic-style={atomicStyle ? `${atomicStyle.representation}/${atomicStyle.colorBy}` : ""}
-            data-atomic-moves={JSON.stringify((atomicMoves ?? []).map((move: any) => move.translation[0]))}
+            data-atomic-steps={JSON.stringify((atomicMoveSteps ?? []).map((step: any) => step.part.kind))}
+            data-atomic-part={JSON.stringify(atomicMovePart ?? null)}
             data-atomic-move-enabled={String(Boolean(atomicMoveEnabled))}
             data-reset-view-key={resetViewKey}
             data-camera-preset={cameraCommand?.preset ?? ""}
@@ -99,11 +100,10 @@ vi.mock("../../analyze/mesh-volume-view", () => ({
             Mock MeshVolumeView
             <button
                 type="button"
-                onClick={() => onAtomicMoveChange?.([0, 1].map((chain) => {
-                    const before = atomicMoves?.[chain]?.translation?.[0] ?? 0;
-                    const moves = atomicMoveChain == null || atomicMoveChain === chain;
-                    return { rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [before + (moves ? 2 : 0), 0, 0] };
-                }))}
+                onClick={() => onAtomicMoveChange?.({
+                    part: atomicMovePart ?? { kind: "model" },
+                    move: { rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [2, 0, 0] },
+                })}
             >
                 mock drag model
             </button>
@@ -925,15 +925,16 @@ describe("VolumeViewer", () => {
         expect(screen.getByTestId("mock-mesh-volume")).toHaveAttribute("data-atomic-style", "sticks/bfactor");
     });
 
-    it("moves the atomic model by hand, whole or by chains, and saves it as a new model", async () => {
+    it("moves the atomic model by hand, whole or by parts, and saves it as a new model", async () => {
         serviceMocks.fetchProjectAtomicModels.mockResolvedValue([
             { protocolId: "7", protocolLabel: "import model", outputName: "outputPdb", itemId: null, fileName: "5ni1.cif" },
         ]);
         serviceMocks.fetchAtomicModelForVolume.mockResolvedValue({
-            atomCount: 10, modelCount: 1, chains: ["A", "B"], positions: [1, 2, 3, 4, 5, 6], elements: ["C", "C"],
-            chainIndex: [0, 1], residueNumbers: [1, 1], residueNames: ["ALA", "ALA"], atomNames: ["CA", "CA"],
-            hetero: [0, 0], bonds: [], bondsOmitted: false, backbone: [], insideFraction: 1, samplingRate: 1,
-            originShifts: [0, 0, 0], originStored: true, mapDims: [100, 100, 100],
+            atomCount: 10, modelCount: 1, chains: ["A", "B"],
+            positions: [0, 0, 0, 1.33, 0, 0, 5, 5, 5, 6, 6, 6], elements: ["C", "N", "C", "C"],
+            chainIndex: [0, 0, 1, 1], residueNumbers: [10, 11, 1, 2], residueNames: ["ALA", "ALA", "ALA", "ALA"],
+            atomNames: ["C", "N", "CA", "CA"], hetero: [0, 0, 0, 0], bonds: [], bondsOmitted: false, backbone: [],
+            insideFraction: 1, samplingRate: 1, originShifts: [0, 0, 0], originStored: true, mapDims: [100, 100, 100],
         });
         serviceMocks.saveAtomicModelFit.mockResolvedValue({ protocolId: "31", label: "my fit" });
         render(
@@ -950,7 +951,12 @@ describe("VolumeViewer", () => {
         });
         fireEvent.click(screen.getByRole("button", { name: "Overlays" }));
         const view = () => screen.getByTestId("mock-mesh-volume");
-        const moves = () => JSON.parse(view().getAttribute("data-atomic-moves") ?? "[]");
+        const steps = () => JSON.parse(view().getAttribute("data-atomic-steps") ?? "[]");
+        const part = () => JSON.parse(view().getAttribute("data-atomic-part") ?? "null");
+        const choose = async (label: string, option: string) => {
+            fireEvent.mouseDown(screen.getByRole("combobox", { name: label }));
+            fireEvent.click(await screen.findByText(option, { selector: "li" }));
+        };
         expect(view()).toHaveAttribute("data-atomic-move-enabled", "false");
         fireEvent.click(await screen.findByRole("checkbox", { name: "Move the atomic model" }));
         expect(view()).toHaveAttribute("data-atomic-move-enabled", "true");
@@ -959,40 +965,59 @@ describe("VolumeViewer", () => {
         // Two drags of the whole model, then the last one taken back
         fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
         fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
-        expect(moves()).toEqual([4, 4]);
+        expect(steps()).toEqual(["model", "model"]);
         fireEvent.click(screen.getByRole("button", { name: "Undo" }));
-        expect(moves()).toEqual([2, 2]);
+        expect(steps()).toEqual(["model"]);
 
-        // All chains moved alike: one move for the whole model
+        // Chain B on its own
+        await choose("Part of the model to move", "One chain");
+        await choose("Chain to move", "Chain B");
+        expect(part()).toEqual({ kind: "chain", chain: 1 });
+        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
+
+        // Residues of chain A: the range starts as the whole chain, and its joins are told
+        await choose("Part of the model to move", "Residues of a chain");
+        await choose("Chain to move", "Chain A");
+        expect(part()).toEqual({ kind: "residues", chain: 0, first: 10, last: 11 });
+        fireEvent.change(screen.getByRole("textbox", { name: "First residue" }), { target: { value: "11" } });
+        expect(part()).toEqual({ kind: "residues", chain: 0, first: 11, last: 11 });
+        expect(screen.getByText("Joins with the rest of the chain: 10–11 1.33 Å (a peptide bond is 1.33 Å).")).toBeInTheDocument();
+        fireEvent.change(screen.getByRole("textbox", { name: "First residue" }), { target: { value: "12" } });
+        expect(view()).toHaveAttribute("data-atomic-move-enabled", "false");
+        expect(screen.getByText("Type the first and last residues (the first not after the last).")).toBeInTheDocument();
+        fireEvent.change(screen.getByRole("textbox", { name: "First residue" }), { target: { value: "11" } });
+        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
+
+        // A hinge turns the side chosen
+        await choose("Part of the model to move", "Hinge of a chain");
+        fireEvent.change(screen.getByRole("textbox", { name: "Hinge residue" }), { target: { value: "10" } });
+        fireEvent.click(screen.getByRole("button", { name: "before it" }));
+        expect(part()).toEqual({ kind: "hinge", chain: 0, hinge: 10, side: "before" });
+        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
+        expect(steps()).toEqual(["model", "chain", "residues", "hinge"]);
+
         fireEvent.click(screen.getByRole("button", { name: "Save as new model…" }));
         fireEvent.change(screen.getByRole("textbox", { name: "Name of the new run" }), { target: { value: "my fit" } });
         fireEvent.click(screen.getByRole("button", { name: "Save" }));
         expect(await screen.findByText(/Saved as run #31 \(my fit\)/)).toBeInTheDocument();
-        expect(serviceMocks.saveAtomicModelFit).toHaveBeenLastCalledWith(
+        const turn = { rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [2, 0, 0] };
+        expect(serviceMocks.saveAtomicModelFit).toHaveBeenCalledWith(
             1, 2, "volumeOutput", 1, { protocolId: "7", outputName: "outputPdb", itemId: null },
-            { rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [2, 0, 0] }, "my fit",
+            {
+                rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+                translation: [0, 0, 0],
+                steps: [
+                    { ...turn },
+                    { chain: "B", ...turn },
+                    { chain: "A", first: 11, last: 11, ...turn },
+                    { chain: "A", hinge: 10, side: "before", ...turn },
+                ],
+            },
+            "my fit",
         );
 
-        // Then chain B on its own: each chain is sent with its move
-        fireEvent.mouseDown(screen.getByRole("combobox", { name: "Part of the model to move" }));
-        fireEvent.click(await screen.findByText("Chain B", { selector: "li" }));
-        expect(screen.getByText("Drag to turn chain B, shift + drag to shift it.")).toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "mock drag model" }));
-        expect(moves()).toEqual([2, 4]);
-        fireEvent.click(screen.getByRole("button", { name: "Save as new model…" }));
-        fireEvent.click(screen.getByRole("button", { name: "Save" }));
-        await waitFor(() => expect(serviceMocks.saveAtomicModelFit).toHaveBeenCalledTimes(2));
-        expect(serviceMocks.saveAtomicModelFit.mock.calls[1][5]).toEqual({
-            rotation: [1, 0, 0, 0, 1, 0, 0, 0, 1],
-            translation: [0, 0, 0],
-            chains: [
-                { chain: "A", rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [2, 0, 0] },
-                { chain: "B", rotation: [0, -1, 0, 1, 0, 0, 0, 0, 1], translation: [4, 0, 0] },
-            ],
-        });
-
         fireEvent.click(screen.getByRole("button", { name: "Reset" }));
-        expect(moves()).toEqual([]);
+        expect(steps()).toEqual([]);
     });
 
     it("shows the angular distribution of the particles refined with the map", async () => {
