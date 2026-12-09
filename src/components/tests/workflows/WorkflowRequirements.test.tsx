@@ -24,6 +24,13 @@ describe("What a workflow needs before it loads", () => {
     permissionMocks.permissions = [];
   });
 
+  it("tells which protocols are left out and what loses an input with them", () => {
+    const warning = "1 protocol cannot be made here and is left out: align and reconstruct. These protocols lose an "
+      + "input taken from them: CTF correction.";
+    renderIt({ leftOutWarning: warning });
+    expect(screen.getByTestId("workflow-left-out")).toHaveTextContent(warning);
+  });
+
   it("installs the missing plugins for who manages plugins", async () => {
     permissionMocks.permissions = ["plugins.manage"];
     pluginMocks.installPluginsBatch.mockResolvedValue({ taskId: "t1", status: "queued" });

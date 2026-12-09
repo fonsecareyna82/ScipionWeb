@@ -2204,6 +2204,8 @@ export type WorkflowImportResult = {
   }>;
   protocolsCount?: number;
   dependenciesCount?: number;
+  // Protocols of the workflow that could not be made here (left out) and what lost an input with them
+  leftOutWarning?: string;
 };
 
 export type WorkflowFileInspection = {
@@ -2221,6 +2223,8 @@ export type WorkflowFileInspection = {
   unknownProtocolClasses?: string[];
   canLoad: boolean;
   disabledReason?: string;
+  // Protocols that cannot be made here and are left out when it loads, and what loses an input with them
+  leftOutWarning?: string;
 };
 
 export type WorkflowFileImportResult = WorkflowImportResult & {

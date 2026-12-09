@@ -329,9 +329,17 @@ export default function ImportWorkflowDialog({
                 );
             }
 
-            toast.success(
-                `Workflow "${inspection.fileName}" imported into "${targetProjectName}".`,
-            );
+            if (result.leftOutWarning) {
+                // Imported, but without what could not be made here: said again so it is not missed
+                toast(
+                    `Workflow "${inspection.fileName}" imported into "${targetProjectName}". ${result.leftOutWarning}`,
+                    { icon: "⚠️", duration: 15000 },
+                );
+            } else {
+                toast.success(
+                    `Workflow "${inspection.fileName}" imported into "${targetProjectName}".`,
+                );
+            }
 
             await onImported?.();
 
@@ -606,6 +614,7 @@ export default function ImportWorkflowDialog({
                                     <WorkflowRequirements
                                         missingPlugins={inspection.missingPlugins}
                                         designWarning={inspection.designWarning}
+                                        leftOutWarning={inspection.leftOutWarning}
                                     />
                                 </Stack>
                             </Box>

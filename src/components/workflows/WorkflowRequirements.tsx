@@ -11,12 +11,14 @@ export type MissingPlugin = { name: string; pipName: string | null };
 /**
  * What a workflow needs before it loads, and what to know about it: the plugins it misses (with a button that
  * installs them, for who manages plugins), why it cannot load otherwise, and the warning to migrate a workflow that
- * does not say which plugins it needs.
+ * does not say which plugins it needs, and its protocols that cannot be made here (left out when it loads).
  */
-export default function WorkflowRequirements({ missingPlugins, unknownProtocolClasses, designWarning, onInstalling }: {
+export default function WorkflowRequirements({ missingPlugins, unknownProtocolClasses, designWarning, leftOutWarning,
+  onInstalling }: {
   missingPlugins?: MissingPlugin[];
   unknownProtocolClasses?: string[];
   designWarning?: string;
+  leftOutWarning?: string;
   onInstalling?: () => void;
 }) {
   const { can } = usePermissions();
@@ -41,7 +43,7 @@ export default function WorkflowRequirements({ missingPlugins, unknownProtocolCl
     }
   };
 
-  if (!missing.length && !unknown.length && !designWarning) return null;
+  if (!missing.length && !unknown.length && !designWarning && !leftOutWarning) return null;
   return (
     <div className="space-y-2" data-testid="workflow-requirements">
       {missing.length > 0 && (
@@ -70,6 +72,12 @@ export default function WorkflowRequirements({ missingPlugins, unknownProtocolCl
         <div className="rounded-xl border border-red-300/80 bg-red-50 px-3 py-2 text-[14px] leading-6 text-red-900 dark:border-red-800 dark:bg-red-950/30 dark:text-red-200">
           It uses protocols this installation does not know (<span className="font-semibold">{unknown.join(", ")}</span>):
           a plugin is missing, and the workflow does not say which.
+        </div>
+      )}
+      {leftOutWarning && (
+        <div data-testid="workflow-left-out"
+             className="rounded-xl border border-amber-300/80 bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          {leftOutWarning}
         </div>
       )}
       {designWarning && (

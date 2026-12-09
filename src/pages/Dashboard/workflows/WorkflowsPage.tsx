@@ -95,6 +95,8 @@ type ProjectWorkflow = BaseProjectWorkflow & {
   unknownProtocolClasses?: string[];
   canLoad?: boolean;
   disabledReason?: string;
+  // Its protocols that cannot be made here: left out when it loads
+  leftOutWarning?: string;
 };
 
 function normalizeWorkflowPreviewGraph(raw: any): WorkflowPreviewGraph {
@@ -556,6 +558,7 @@ function WorkflowDescriptionCard({ workflow, onInstalling }: { workflow: Project
               : (workflow.missingPluginNames ?? []).map((name) => ({ name, pipName: `scipion-em-${name}` }))}
             unknownProtocolClasses={workflow.unknownProtocolClasses}
             designWarning={workflow.designWarning}
+            leftOutWarning={workflow.leftOutWarning}
             onInstalling={onInstalling}
           />
         </div>
@@ -680,6 +683,7 @@ export default function WorkflowsPage() {
             unknownProtocolClasses: normalizeStringArray(wf.unknownProtocolClasses),
             canLoad: typeof wf.canLoad === "boolean" ? wf.canLoad : missingPluginNames.length === 0,
             disabledReason: wf.disabledReason ? String(wf.disabledReason) : "",
+            leftOutWarning: wf.leftOutWarning ? String(wf.leftOutWarning) : "",
           };
         })
         : [];
