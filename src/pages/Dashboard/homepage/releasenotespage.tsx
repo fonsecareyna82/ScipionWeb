@@ -146,13 +146,13 @@ export default function ReleaseNotesPage() {
 
             <div className="flex flex-wrap items-center gap-3">
               <TopActionButton
-                href="https://fonsecareyna82.github.io/scipion-docs/installation/download-bundles/"
+                href="https://fonsecareyna82.github.io/scipion-docs/latest/installation/download-bundles/"
                 icon={<Download className="h-4 w-4" />}
                 label="Download & Install"
                 primary
               />
               <TopActionButton
-                href="https://fonsecareyna82.github.io/scipion-docs/installation/upgrade/"
+                href="https://fonsecareyna82.github.io/scipion-docs/latest/installation/upgrade/"
                 icon={<ExternalLink className="h-4 w-4" />}
                 label="Update Instructions"
               />
