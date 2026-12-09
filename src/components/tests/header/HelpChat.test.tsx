@@ -792,6 +792,32 @@ describe("HelpChat", () => {
     vi.unstubAllGlobals();
   });
 
+  it("makes a new project with a workflow, launched up to the ticked stops", async () => {
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, projectId: 58, created: ["1", "2", "3"], launched: ["1", "2"],
+                                                  errors: [] });
+    await proposal({ kind: "action", action: "newproject", projectId: 0, protocolId: "", label: "Krios", name: "Krios",
+                     folder: "/data/krios", importClass: "ProtImportMovies", importTitle: "import movies",
+                     pattern: "*.tiff", count: 12, capped: false, examples: [],
+                     values: [{ name: "samplingRate", label: "Pixel size (Å)", value: 0.83 }], missing: [],
+                     gainFile: null, streaming: true, reason: "",
+                     workflow: { templateId: "WH:SPA", templateName: "SPA streaming", importId: "1", streaming: null,
+                                 kept: [{ name: "voltage", label: "Voltage (kV)", value: "300" }],
+                                 steps: [{ id: "1", className: "ProtImportMovies", label: "import", keyStep: null, stop: false },
+                                         { id: "3", className: "ProtCryo2D", label: "2D", keyStep: "2D classes", stop: true }] } });
+    expect(screen.getByText("New project “Krios” with SPA streaming")).toBeInTheDocument();
+    expect(screen.getByText("As the template has it")).toBeInTheDocument();
+    expect(screen.getByText("300")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Make and launch" }));
+    await screen.findByText("Made: opening it…");
+    expect(helpMocks.applyHelpAction).toHaveBeenCalledWith({ action: "newproject", projectId: 0, protocolId: "",
+      name: "Krios", stops: ["3"], fields: { templateId: "WH:SPA", data: "ProtImportMovies", folder: "/data/krios",
+                                             pattern: "*.tiff", gainFile: "", samplingRate: 0.83 } });
+    expect(assign).toHaveBeenCalledWith("/project/load/58");
+    vi.unstubAllGlobals();
+  });
+
   it("watches a stream", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, until: "2026-11-28T10:00:00+00:00" });
     await proposal({ kind: "action", action: "watch", projectId: 7, protocolId: "", label: "Krios 27", hours: 24,

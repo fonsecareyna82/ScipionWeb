@@ -176,6 +176,10 @@ export type HelpNewProjectCard = {
   importClass: string | null; importTitle: string | null; folder: string | null; pattern: string | null;
   count: number | null; capped: boolean; examples: string[]; values: { name: string; label: string; value: number }[];
   missing: string[]; gainFile: string | null; streaming: boolean; reason: string;
+  // With a workflow template: its import takes what the card says, the rest (kept) as the template has it, and it
+  // launches up to the ticked stops. streaming: what the user said (null: as the template has it)
+  workflow?: { templateId: string; templateName: string; importId: string | null;
+    kept: { name: string; label: string; value: string }[]; steps: HelpTemplateStep[]; streaming: boolean | null };
 };
 
 // More data imported into a project that exists: launched at once when it can run as it is

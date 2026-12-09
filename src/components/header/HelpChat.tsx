@@ -1316,6 +1316,93 @@ function AddImportCard({ card }: { card: HelpAddImportCard }) {
   );
 }
 
+/** A new project with a workflow template: its import with the folder and values said, the rest as the template
+ * has it, launched up to the ticked stops. */
+function NewProjectWorkflowCard({ card, workflow }: { card: HelpNewProjectCard;
+  workflow: NonNullable<HelpNewProjectCard["workflow"]> }) {
+  const { state, setState, error, run } = useSimpleApply(card);
+  const [stops, setStops] = useState<Set<string>>(
+    () => new Set(workflow.steps.filter((step) => step.stop).map((step) => step.id)));
+  const [made, setMade] = useState<{ projectId: number; text: string } | null>(null);
+  const toggle = (id: string) => setStops((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const apply = () => void run(async () => {
+    const result = await applyHelpAction({
+      action: "newproject", projectId: 0, protocolId: "", name: card.name,
+      stops: workflow.steps.filter((step) => stops.has(step.id)).map((step) => step.id),
+      fields: { templateId: workflow.templateId, data: card.importClass ?? "", folder: card.folder ?? "",
+                pattern: card.pattern ?? "", gainFile: card.gainFile ?? "",
+                ...(workflow.streaming == null ? {} : { streaming: workflow.streaming }),
+                ...Object.fromEntries(card.values.map((value) => [value.name, value.value])) } });
+    if (result.projectId == null) return;
+    const where = `/project/load/${encodeURIComponent(String(result.projectId))}`;
+    if (result.errors?.length) {
+      // Left on the card: what could not be launched is read before going to the project
+      setMade({ projectId: result.projectId, text: chainResult(result) });
+    } else {
+      window.location.assign(where);
+    }
+  });
+  const label = "text-gray-600 dark:text-gray-400";
+  return (
+    <div className={CARD_BOX} data-testid="help-action">
+      <div className={CARD_EYEBROW}>Needs your confirmation</div>
+      <div className="mt-0.5 font-semibold">New project “{card.name}” with {workflow.templateName}</div>
+      {card.reason && <div className={`mt-0.5 ${label}`}>{card.reason}</div>}
+      {card.importClass && <ImportDetails card={card} />}
+      {workflow.kept.length > 0 && (
+        <div className="mt-2">
+          <div className="font-medium">As the template has it</div>
+          <dl className="mt-0.5 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            {workflow.kept.map((item) => (
+              <div key={item.name} className="contents">
+                <dt className={label}>{item.label}</dt><dd className="break-all">{item.value}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+      <div className="mt-2">
+        <div className="font-medium">
+          {workflow.steps.length} protocols. It stops after the ticked ones for you to look:
+        </div>
+        <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded-lg border border-amber-200 bg-white/70 p-1.5 dark:border-amber-900 dark:bg-gray-950/40">
+          {workflow.steps.map((step) => (
+            <li key={step.id}>
+              <label className="flex items-start gap-2">
+                <input type="checkbox" className="mt-1" checked={stops.has(step.id)} disabled={state !== "open"}
+                       onChange={() => toggle(step.id)} aria-label={`Stop after ${step.label || step.className}`} />
+                <span className="min-w-0">
+                  {step.label || shortClass(step.className)}
+                  {step.keyStep && <span className="ml-1.5 text-[13.5px] text-amber-700 dark:text-amber-300">{step.keyStep}</span>}
+                </span>
+              </label>
+            </li>
+          ))}
+        </ul>
+        <div className={`mt-1 ${label}`}>
+          The project is made and launched up to the stops; ask me to go on when you have looked.
+        </div>
+      </div>
+      {made ? (
+        <div className="mt-2">
+          <div className="text-amber-800 dark:text-amber-200">{made.text}</div>
+          <a href={`/project/load/${encodeURIComponent(String(made.projectId))}`}
+             className="mt-1.5 inline-block font-medium text-blue-700 hover:underline dark:text-blue-300">
+            Open the project
+          </a>
+        </div>
+      ) : (
+        <CardEnd state={state} error={error} done="Made: opening it…" applyText="Make and launch"
+                 onApply={apply} onCancel={() => setState("cancelled")} />
+      )}
+    </div>
+  );
+}
+
 function NewProjectCard({ card }: { card: HelpNewProjectCard }) {
   const { state, setState, error, run } = useSimpleApply(card);
   const apply = () => void run(async () => {
@@ -2181,7 +2268,10 @@ function AnswerBody({ answer, onAsk }: { answer: HelpAnswer; onAsk: (question: s
             : card.action === "schedule" ? <ScheduleCard key={index} card={card as HelpScheduleCard} />
             : card.action === "stopmany" || card.action === "relaunchmany"
               ? <ManyCard key={index} card={card as HelpManyCard} />
-            : card.action === "newproject" ? <NewProjectCard key={index} card={card as HelpNewProjectCard} />
+            : card.action === "newproject" ? ((card as HelpNewProjectCard).workflow
+              ? <NewProjectWorkflowCard key={index} card={card as HelpNewProjectCard}
+                                        workflow={(card as HelpNewProjectCard).workflow!} />
+              : <NewProjectCard key={index} card={card as HelpNewProjectCard} />)
             : card.action === "watch" || card.action === "unwatch"
               ? <WatchCard key={index} card={card as HelpWatchCard} />
             : card.action === "cleantmp" ? <CleanCard key={index} card={card as HelpCleanCard} />
