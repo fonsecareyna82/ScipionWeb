@@ -780,10 +780,78 @@ describe("StreamingMonitorView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Particles" }));
 
     expect(await screen.findByRole("button", { name: "Particles (2)" })).toBeInTheDocument();
-    expect(fetchCoords2dMicrographImageObjectUrl.mock.calls[0].slice(0, 4)).toEqual([7, "4", "outputCoordinates", 5]);
+    // Read big for the preview (the table's thumbnail reads it small)
+    const big = fetchCoords2dMicrographImageObjectUrl.mock.calls.filter((call) => call[4]?.size === 1024);
+    expect(big.map((call) => call.slice(0, 4))).toEqual([[7, "4", "outputCoordinates", 5]]);
     expect(fetchCoords2dForMicrograph).toHaveBeenCalledWith(7, "4", "outputCoordinates", 5);
-    expect(fetchCoords2dMicrographImageObjectUrl).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("preview-overlay").querySelectorAll("circle")[0]).toHaveAttribute("r", "90");
+  });
+
+  it("shows each picked micrograph of the table with its particles circled, and opens it big", async () => {
+    const picked = answer([point(5), point(6)]);
+    picked.stages = [...picked.stages, {
+      stage: "coordinates", setId: 40, protocolId: "4", protocolClassName: "ProtPick", label: "cryolo",
+      status: "running", outputName: "outputCoordinates", setClassName: "SetOfCoordinates", items: 2,
+      maxItemId: 2, streaming: true, perMinute: 1, trend: "steady", behind: 0, micrographs: 1,
+    }];
+    // Micrograph 6 is not picked yet: nothing is read for it
+    picked.picking = { setId: 40, reset: false, lastRowId: 2, complete: true, counts: { "5": 2 },
+                       protocolId: "4", outputName: "outputCoordinates", boxSize: 180 };
+    const fetchCoords2dMicrographImageObjectUrl = vi.fn().mockResolvedValue(
+      { url: "blob:picked", revoke: vi.fn(), originalWidth: 4096, originalHeight: 4096 });
+    const fetchCoords2dForMicrograph = vi.fn().mockResolvedValue(
+      [{ id: 1, x: 100, y: 200, micId: 5 }, { id: 2, x: 300, y: 400, micId: 5 }]);
+    renderWithProviders(<StreamingMonitorView projectId={7} />, {
+      service: createProjectServiceMock({
+        fetchStreamingMonitor: vi.fn().mockResolvedValue(picked),
+        fetchCoords2dMicrographImageObjectUrl, fetchCoords2dForMicrograph,
+        fetchCTFMicrographImageObjectUrl: vi.fn().mockResolvedValue({ url: "blob:thumb", revoke: vi.fn() }),
+      }),
+    });
+
+    const table = await screen.findByRole("table", { name: "Latest micrographs" });
+    expect(within(table).getByRole("columnheader", { name: "Coordinates" })).toBeInTheDocument();
+    const circles = await within(table).findByTestId("thumbnail-particles");
+    expect(circles).toHaveAttribute("viewBox", "0 0 4096 4096");
+    expect(circles.querySelectorAll("circle")).toHaveLength(2);
+    expect(within(table).getByLabelText("Not picked")).toBeInTheDocument();
+    expect(fetchCoords2dMicrographImageObjectUrl).toHaveBeenCalledTimes(1);
+    expect(fetchCoords2dMicrographImageObjectUrl.mock.calls[0].slice(0, 4)).toEqual([7, "4", "outputCoordinates", 5]);
+
+    fireEvent.click(within(table).getByRole("button", { name: "Open the particles" }));
+    expect(await screen.findByRole("button", { name: "Particles (2)" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("opens a micrograph of the table clean, with its picked particles one click away", async () => {
+    const picked = answer([point(5)]);
+    picked.stages = [...picked.stages, {
+      stage: "coordinates", setId: 40, protocolId: "4", protocolClassName: "ProtPick", label: "cryolo",
+      status: "running", outputName: "outputCoordinates", setClassName: "SetOfCoordinates", items: 2,
+      maxItemId: 2, streaming: true, perMinute: 1, trend: "steady", behind: 0, micrographs: 1,
+    }];
+    picked.picking = { setId: 40, reset: false, lastRowId: 2, complete: true, counts: { "5": 2 },
+                       protocolId: "4", outputName: "outputCoordinates", boxSize: 180 };
+    // The micrograph shown is the CTF one; the circles keep the frame of the micrograph as the picking read it
+    const fetchCoords2dMicrographImageObjectUrl = vi.fn().mockResolvedValue(
+      { url: "blob:picked", revoke: vi.fn(), originalWidth: 2048, originalHeight: 2048 });
+    renderWithProviders(<StreamingMonitorView projectId={7} />, {
+      service: createProjectServiceMock({
+        fetchStreamingMonitor: vi.fn().mockResolvedValue(picked),
+        fetchCoords2dMicrographImageObjectUrl,
+        fetchCoords2dForMicrograph: vi.fn().mockResolvedValue(
+          [{ id: 1, x: 100, y: 200, micId: 5 }, { id: 2, x: 300, y: 400, micId: 5 }]),
+        fetchCTFMicrographImageObjectUrl: vi.fn().mockResolvedValue({ url: "blob:mic", revoke: vi.fn() }),
+      }),
+    });
+
+    const table = await screen.findByRole("table", { name: "Latest micrographs" });
+    fireEvent.click(await within(table).findByRole("button", { name: "Open the micrograph" }));
+
+    const toggle = await screen.findByRole("button", { name: "Particles (2)" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("preview-overlay")).not.toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(await screen.findByTestId("preview-overlay")).toHaveAttribute("viewBox", "0 0 2048 2048");
   });
 
   it("updates the form immediately and automatically saves slider changes", async () => {

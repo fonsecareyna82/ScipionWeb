@@ -48,7 +48,17 @@ export type ImagePreviewLoad = {
  *  each one as a circle of the box size. */
 export type ImagePreviewOverlay = {
   label: string;
-  load: (signal: AbortSignal) => Promise<{ points: Array<{ x: number; y: number }>; boxSize?: number | null }>;
+  load: (signal: AbortSignal) => Promise<ImagePreviewOverlayMarks>;
+  /** The marks start hidden: the image shows clean until they are asked for. */
+  hidden?: boolean;
+};
+
+export type ImagePreviewOverlayMarks = {
+  points: Array<{ x: number; y: number }>;
+  boxSize?: number | null;
+  /** The image the points are in pixels of, when it is not the one shown (e.g. the micrograph as the picking
+   *  read it, drawn over the same micrograph from another step): the points are fitted over the shown image. */
+  imageSize?: { width: number; height: number } | null;
 };
 
 export type ImagePreviewSource = {
@@ -96,8 +106,7 @@ export function ImagePreviewDialog({
   const [fullQuality, setFullQuality] = useState<FullQuality>(null);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [originalSize, setOriginalSize] = useState<{ width: number; height: number } | null>(null);
-  const [overlayMarks, setOverlayMarks] = useState<{ points: Array<{ x: number; y: number }>;
-    boxSize?: number | null } | null>(null);
+  const [overlayMarks, setOverlayMarks] = useState<ImagePreviewOverlayMarks | null>(null);
   const [overlayVisible, setOverlayVisible] = useState(true);
   // The "Full resolution" badge shows for a moment when the full image arrives.
   const [showFullBadge, setShowFullBadge] = useState(false);
@@ -239,7 +248,7 @@ export function ImagePreviewDialog({
 
   useEffect(() => {
     setOverlayMarks(null);
-    setOverlayVisible(true);
+    setOverlayVisible(!image?.overlay?.hidden);
     const overlay = image?.overlay;
     if (!overlay) return;
     const controller = new AbortController();
@@ -252,7 +261,7 @@ export function ImagePreviewDialog({
   }, [image]);
 
   // The marks are in pixels of the original image: the box they are drawn in is that image, fitted like it
-  const overlaySize = originalSize ?? naturalSize;
+  const overlaySize = overlayMarks?.imageSize ?? originalSize ?? naturalSize;
   const imageTransform = `translate(${zoom > 1 ? panX : 0}px, ${zoom > 1 ? panY : 0}px) scale(${zoom}) rotate(${rotation}deg)`;
 
   const open = !!image;

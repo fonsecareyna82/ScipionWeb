@@ -580,6 +580,30 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   const [tomoFocus, setTomoFocus] = useState<{ tsId: string; at: number } | null>(null);
   const pointsById = useMemo(() => new Map(points.map((point) => [point.id, point])), [points]);
 
+  const pickedCoordinates = monitor?.picking?.protocolId && monitor.picking.outputName
+    ? { protocolId: monitor.picking.protocolId, outputName: monitor.picking.outputName,
+        boxSize: monitor.picking.boxSize ?? null }
+    : null;
+  const { protocolId: pickProtocolId, outputName: pickOutputName, boxSize: pickBoxSize } = pickedCoordinates ?? {};
+
+  // The particles picked on a micrograph, in pixels of the micrograph as the picking read it: that image gives
+  // the frame they are fitted in over another view of the same micrograph
+  const loadPickedParticles = useCallback(async (pointId: number, signal: AbortSignal) => {
+    if (!pickProtocolId || !pickOutputName) return { points: [], boxSize: null };
+    const [points, frame] = await Promise.all([
+      svc.fetchCoords2dForMicrograph(projectId, pickProtocolId, pickOutputName, pointId),
+      svc.fetchCoords2dMicrographImageObjectUrl(projectId, pickProtocolId, pickOutputName, pointId,
+        { size: 64, format: "webp", signal }),
+    ]);
+    frame.revoke();
+    return {
+      points,
+      boxSize: pickBoxSize,
+      imageSize: frame.originalWidth && frame.originalHeight
+        ? { width: frame.originalWidth, height: frame.originalHeight } : null,
+    };
+  }, [svc, projectId, pickProtocolId, pickOutputName, pickBoxSize]);
+
   const openMicrograph = useCallback((pointId: number, kind: "micrograph" | "psd" = "micrograph") => {
     if (!ctfStage || seriesKind !== "ctf") return;
     const point = pointsById.get(pointId);
@@ -590,20 +614,19 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
     if (point?.totalDrift !== undefined) details.push({ label: "Total drift", value: formatAngstrom(point.totalDrift) });
     const load = kind === "psd" ? svc.fetchCTFPsdImageObjectUrl : svc.fetchCTFMicrographImageObjectUrl;
     const name = point?.micrographName ?? `Micrograph ${pointId}`;
+    if (point?.particles !== undefined) details.push({ label: "Particles", value: point.particles.toLocaleString() });
     setPreview({
       title: kind === "psd" ? `${name} · power spectrum` : name,
       path: point?.micrographName ?? String(pointId),
       details,
       loadImage: (signal) => load.call(svc, projectId, ctfStage.protocolId, ctfStage.outputName,
         pointId, { size: 1024, format: "png", quality: 80, signal }),
+      // The picked particles can be drawn over the micrograph; it opens clean
+      overlay: kind === "micrograph" && pickProtocolId
+        ? { label: "Particles", hidden: true, load: (signal) => loadPickedParticles(pointId, signal) }
+        : undefined,
     });
-  }, [svc, projectId, ctfStage, seriesKind, pointsById]);
-
-  const pickedCoordinates = monitor?.picking?.protocolId && monitor.picking.outputName
-    ? { protocolId: monitor.picking.protocolId, outputName: monitor.picking.outputName,
-        boxSize: monitor.picking.boxSize ?? null }
-    : null;
-  const { protocolId: pickProtocolId, outputName: pickOutputName, boxSize: pickBoxSize } = pickedCoordinates ?? {};
+  }, [svc, projectId, ctfStage, seriesKind, pointsById, pickProtocolId, loadPickedParticles]);
 
   // The micrograph as the picking read it, with the coordinates it found drawn over it
   const openParticles = useCallback((pointId: number) => {
@@ -925,7 +948,8 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                 Latest micrographs <HelpHint text={LATEST_HELP} />
               </div>
               <LatestMicrographsTable projectId={projectId} protocolId={ctfStage.protocolId} outputName={ctfStage.outputName}
-                                      points={shownPoints} onOpen={openMicrograph} showParticles={hasPicking} />
+                                      points={shownPoints} onOpen={openMicrograph} showParticles={hasPicking}
+                                      coordinates={pickedCoordinates} onOpenParticles={openParticles} />
             </section>
           ) : null}
 

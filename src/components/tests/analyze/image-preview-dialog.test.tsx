@@ -111,6 +111,26 @@ describe("ImagePreviewDialog", () => {
     expect(within(dialog).getByRole("button", { name: "Particles (2)" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("starts with the overlay hidden when asked, and fits its points in their own image", async () => {
+    render(
+      <ImagePreviewDialog
+        image={source({
+          loadImage: async () => ({ url: "blob:quick", revoke: vi.fn(), originalWidth: 4096, originalHeight: 4096 }),
+          overlay: { label: "Particles", hidden: true,
+                     load: async () => ({ points: [{ x: 10, y: 10 }], imageSize: { width: 1024, height: 1024 } }) },
+        })}
+        onClose={vi.fn()}
+      />,
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Image preview" });
+    const toggle = await within(dialog).findByRole("button", { name: "Particles (1)" });
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(within(dialog).queryByTestId("preview-overlay")).not.toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(await within(dialog).findByTestId("preview-overlay")).toHaveAttribute("viewBox", "0 0 1024 1024");
+  });
+
   it("hides and shows the overlay points again", async () => {
     render(
       <ImagePreviewDialog
