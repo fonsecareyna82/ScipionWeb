@@ -131,6 +131,29 @@ describe("ImagePreviewDialog", () => {
     expect(await within(dialog).findByTestId("preview-overlay")).toHaveAttribute("viewBox", "0 0 1024 1024");
   });
 
+  it("draws the overlay in the colour chosen, and keeps it for the next images", async () => {
+    window.localStorage.clear();
+    const image = source({
+      loadImage: async () => ({ url: "blob:quick", revoke: vi.fn(), originalWidth: 100, originalHeight: 100 }),
+      overlay: { label: "Particles", load: async () => ({ points: [{ x: 10, y: 10 }] }) },
+    });
+    const { unmount } = render(<ImagePreviewDialog image={image} onClose={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog", { name: "Image preview" });
+    const circle = () => within(screen.getByRole("dialog", { name: "Image preview" }))
+      .getByTestId("preview-overlay").querySelector("circle");
+    await within(dialog).findByTestId("preview-overlay");
+    expect(circle()).toHaveAttribute("stroke", "#22c55e");
+
+    fireEvent.change(within(dialog).getByLabelText("Particles color"), { target: { value: "#ff00ff" } });
+    expect(circle()).toHaveAttribute("stroke", "#ff00ff");
+
+    unmount();
+    render(<ImagePreviewDialog image={image} onClose={vi.fn()} />);
+    await within(await screen.findByRole("dialog", { name: "Image preview" })).findByTestId("preview-overlay");
+    expect(circle()).toHaveAttribute("stroke", "#ff00ff");
+    window.localStorage.clear();
+  });
+
   it("hides and shows the overlay points again", async () => {
     render(
       <ImagePreviewDialog

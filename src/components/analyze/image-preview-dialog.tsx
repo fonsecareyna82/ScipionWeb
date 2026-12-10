@@ -75,6 +75,19 @@ export type ImagePreviewSource = {
 
 type FullQuality = "loading" | "ready" | "failed" | null;
 
+// The colour the overlay marks are drawn in: chosen in the preview, kept for the next images
+const OVERLAY_COLOR_KEY = "scipionweb.imagePreview.overlayColor";
+const DEFAULT_OVERLAY_COLOR = "#22c55e";
+
+function readOverlayColor(): string {
+  try {
+    const stored = window.localStorage.getItem(OVERLAY_COLOR_KEY);
+    return stored && /^#[0-9a-f]{6}$/i.test(stored) ? stored : DEFAULT_OVERLAY_COLOR;
+  } catch {
+    return DEFAULT_OVERLAY_COLOR;
+  }
+}
+
 type ImagePreviewDialogProps = {
   image: ImagePreviewSource | null;
   onClose: () => void;
@@ -108,6 +121,15 @@ export function ImagePreviewDialog({
   const [originalSize, setOriginalSize] = useState<{ width: number; height: number } | null>(null);
   const [overlayMarks, setOverlayMarks] = useState<ImagePreviewOverlayMarks | null>(null);
   const [overlayVisible, setOverlayVisible] = useState(true);
+  const [overlayColor, setOverlayColor] = useState(readOverlayColor);
+  const chooseOverlayColor = useCallback((color: string) => {
+    setOverlayColor(color);
+    try {
+      window.localStorage.setItem(OVERLAY_COLOR_KEY, color);
+    } catch {
+      // Without storage the colour lasts while the preview is open
+    }
+  }, []);
   // The "Full resolution" badge shows for a moment when the full image arrives.
   const [showFullBadge, setShowFullBadge] = useState(false);
 
@@ -674,6 +696,20 @@ export function ImagePreviewDialog({
                     >
                       {overlayMarks ? `${image.overlay.label} (${overlayMarks.points.length})` : `${image.overlay.label}…`}
                     </Button>
+                    <Tooltip title={`${image.overlay.label} color`} describeChild>
+                      <Box component="label"
+                           sx={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 32,
+                                 height: 32, borderRadius: 1, cursor: "pointer", position: "relative",
+                                 "&:hover": { bgcolor: "action.hover" } }}>
+                        <Box sx={{ width: 18, height: 18, borderRadius: "50%", bgcolor: overlayColor,
+                                   boxShadow: "inset 0 0 0 1px rgba(0,0,0,0.3)" }} />
+                        <Box component="input" type="color" aria-label={`${image.overlay.label} color`}
+                             value={overlayColor}
+                             onChange={(event) => chooseOverlayColor((event.target as HTMLInputElement).value)}
+                             sx={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer", width: "100%",
+                                   height: "100%" }} />
+                      </Box>
+                    </Tooltip>
                   </>
                 ) : null}
 
@@ -913,7 +949,7 @@ export function ImagePreviewDialog({
                       {overlayMarks.points.map((point, index) => (
                         <circle key={index} cx={point.x} cy={point.y}
                                 r={(overlayMarks.boxSize || Math.max(overlaySize.width, overlaySize.height) / 50) / 2}
-                                fill="none" stroke="#22c55e" strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
+                                fill="none" stroke={overlayColor} strokeWidth={1.5} vectorEffect="non-scaling-stroke" />
                       ))}
                     </svg>
                   ) : null}
