@@ -1929,6 +1929,11 @@ export type TomoMonitor = {
   stages: StreamingMonitorStage[];
   flow: StreamingMonitorFlow | null;
   tiltSeriesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
+  /** What each later stage could follow, made from the choice before it, the nearest first. */
+  ctfOutputs?: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
+  alignedOutputs?: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
+  tomogramsOutputs?: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
+  pickingOutputs?: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   tomograms: { setId: number; protocolId: string; outputName: string } | null;
   thresholds: StreamingMonitorThresholds;
   tiltSeries: TomoMonitorTiltSeries[];
@@ -1951,7 +1956,15 @@ export type TomoMonitorTilt = {
   residual?: number;
 };
 
-export type TomoMonitorQuery = { tsSetId?: number | null; acquisitionSetId?: number | null };
+export type TomoMonitorQuery = {
+  tsSetId?: number | null;
+  acquisitionSetId?: number | null;
+  /** What to follow at each later stage, among what was made from the choice before it. */
+  ctfSetId?: number | null;
+  alignedSetId?: number | null;
+  tomogramsSetId?: number | null;
+  pickingSetId?: number | null;
+};
 
 export type StreamingMonitorQuery = {
   qualityWindowSize?: number;

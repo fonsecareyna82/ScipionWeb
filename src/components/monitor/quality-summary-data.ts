@@ -145,11 +145,12 @@ export function movieQualitySummary(exposures: StreamingMonitorExposures, thresh
 
 export function tomoQualitySummary(rows: TomoMonitorTiltSeries[], thresholds: StreamingMonitorThresholds,
                                    size = 20, visibility: SectionVisibility = {}): QualitySummaryData {
+  // As the processing goes: the tilts, their CTF, their alignment
   const metrics: QualityMetric[] = [
-    ...CTF_METRICS.map((metric): QualityMetric => ({ ...metric,
-      section: metric.id === "defocus" ? "defocus" : "tiltSeries" })),
     { id: "tilts", label: "Tilts kept", limits: ["minTilts"] },
     { id: "angle", label: "Angular coverage", limits: ["minAngleSpan"], section: "angular" },
+    ...CTF_METRICS.map((metric): QualityMetric => ({ ...metric,
+      section: metric.id === "defocus" ? "defocus" : "tiltSeries" })),
     { id: "ctfFailures", label: "Tilts without CTF", limits: ["maxFailedCtfTilts"], section: "tiltSeries" },
     { id: "residual", label: "Alignment residual", limits: ["maxResidual"] },
   ];

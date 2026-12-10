@@ -97,7 +97,7 @@ describe("Quality summary", () => {
       minTilts: 30, minAngleSpan: 50, maxResidual: 2, maxFailedCtfTilts: 1 };
     expect(tomoQualitySummary(rows, configured).recent.percent).toBe(0);
     const hidden = tomoQualitySummary(rows, configured, 20, { tiltSeries: false, angular: false });
-    expect(hidden.recent.metrics.map((metric) => metric.id)).toEqual(["defocus", "tilts", "residual"]);
+    expect(hidden.recent.metrics.map((metric) => metric.id)).toEqual(["tilts", "defocus", "residual"]);
     expect(hidden.recent.percent).toBe(100);
     expect(tomoQualitySummary(rows, configured, 20, { tiltSeries: false, angular: false, tilts: false, residual: false })
       .recent.metrics.map((metric) => metric.id)).toEqual(["defocus"]);

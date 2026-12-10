@@ -66,16 +66,17 @@ export const THRESHOLD_ORDER: StreamingMonitorThresholdName[] = [
 ];
 
 /** The thresholds of each view of the monitor: the CTF ones are shared. */
+// As the processing goes: the acquisition of the tilts, the tilts kept, their CTF, their alignment; then the stages
 export const TOMO_THRESHOLD_ORDER: StreamingMonitorThresholdName[] = [
+  "maxTiltPauseMinutes",
+  "minTilts",
+  "minAngleSpan",
   "minDefocus",
   "maxDefocus",
   "maxAstigmatism",
   "maxResolution",
-  "minTilts",
-  "minAngleSpan",
   "maxFailedCtfTilts",
   "maxResidual",
-  "maxTiltPauseMinutes",
   "maxTiltSeriesStallMinutes",
 ];
 

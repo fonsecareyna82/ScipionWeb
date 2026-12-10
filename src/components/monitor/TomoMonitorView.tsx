@@ -24,7 +24,7 @@ import { chartXAxis, filterTimeRange, itemPositions, plotlyPointTime, readChartR
 import { tomoQualitySummary } from "./quality-summary-data";
 import type { SectionVisibility } from "./monitor-view-preferences";
 import ThresholdSliders, { previewAlerts, type ThresholdChanges } from "./ThresholdSliders";
-import { AcquisitionSelect, EmptyPlot, FollowSelect, HelpHint, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
+import { AcquisitionSelect, EmptyPlot, FollowSelect, type FollowOption, HelpHint, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
 import SortableCards from "./SortableCards";
 
 const THUMBNAIL_SIZE = 96;
@@ -277,6 +277,12 @@ function TiltSeriesDetail({ projectId, row, tomograms, tilts, dark, onClose, onO
   );
 }
 
+/** An output the tomography monitor can follow, for its list. */
+function tomoOption(output: { setId: number; protocolId: string; label: string; outputName: string; status?: string }): FollowOption {
+  return { value: output.setId, protocolId: output.protocolId, status: output.status, label: output.label,
+           detail: output.outputName };
+}
+
 export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dark, isSeen, onLoaded, focus = null, thresholdChanges = {}, onThresholdChange, savingThresholds = false, visibility = {}, cardOrder = [], onCardOrderChange, qualityWindowSize = 20, timeSelection = { preset: "all", custom: null, revision: 0 }, onTimeViewport }: Props) {
   const svc = useProjectService();
   const [monitor, setMonitor] = useState<TomoMonitor | null>(null);
@@ -284,6 +290,10 @@ export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dar
   // null lets the server choose the acquisition (the open one that received something last)
   const [acquisitionSetId, setAcquisitionSetId] = useState<number | null>(null);
   const [tsSetId, setTsSetId] = useState<number | null>(null);
+  const [ctfSetId, setCtfSetId] = useState<number | null>(null);
+  const [alignedSetId, setAlignedSetId] = useState<number | null>(null);
+  const [tomogramsSetId, setTomogramsSetId] = useState<number | null>(null);
+  const [pickingSetId, setPickingSetId] = useState<number | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [tilts, setTilts] = useState<TomoMonitorTilt[] | null>(null);
   // An output open in the tomography viewer, on one tilt series: the picking (its particles) or the tomograms
@@ -309,7 +319,9 @@ export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dar
     const revision = requestRevisionRef.current;
     loadingRef.current = true;
     try {
-      const answer = await svc.fetchTomoMonitor(projectId, { tsSetId, acquisitionSetId });
+      const answer = await svc.fetchTomoMonitor(projectId, {
+        tsSetId, acquisitionSetId, ctfSetId, alignedSetId, tomogramsSetId, pickingSetId,
+      });
       if (revision !== requestRevisionRef.current) return;
       setMonitor(answer);
       setError(null);
@@ -323,7 +335,7 @@ export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dar
         void latestLoadRef.current(true);
       }
     }
-  }, [svc, projectId, tsSetId, acquisitionSetId]);
+  }, [svc, projectId, tsSetId, acquisitionSetId, ctfSetId, alignedSetId, tomogramsSetId, pickingSetId]);
   latestLoadRef.current = load;
 
   useEffect(() => {
@@ -405,28 +417,66 @@ export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dar
           pointerClass: "SetOfTomograms" }
       : null;
 
+  const stageSetId = (stage: string) => monitor.stages.find((item) => item.stage === stage)?.setId;
+  // A choice drops those after it: they are chosen again among what was made from the new one
+  const resetAfter = (stage: "acquisition" | "tiltseries" | "aligned" | "tomograms") => {
+    if (stage === "acquisition" || stage === "tiltseries") {
+      setCtfSetId(null);
+      setAlignedSetId(null);
+    }
+    if (stage !== "tomograms") setTomogramsSetId(null);
+    setPickingSetId(null);
+  };
+
   return (
     <div ref={rootRef} className="flex flex-col gap-4" data-testid="tomo-monitor">
       {error ? <div className="text-[15px] text-red-600 dark:text-red-400">{error}</div> : null}
-      {monitor.tiltSeriesOutputs.length > 1 || monitor.acquisitions.length > 1 ? (
-        <div className="flex justify-end gap-3">
-          <AcquisitionSelect acquisitions={monitor.acquisitions} value={monitor.acquisitionSetId}
+      {/* What the monitor follows, in the order of the processing; each list holds only what was made from the
+          choice before it, and a new choice there makes the ones after it be chosen again */}
+      {monitor.tiltSeriesOutputs.length > 0 || monitor.acquisitions.length > 0 ? (
+        <div className="flex flex-wrap justify-end gap-3">
+          <AcquisitionSelect acquisitions={monitor.acquisitions} value={monitor.acquisitionSetId} minOptions={1}
                              onChange={(setId) => {
                                setSelected(null);
                                setTsSetId(null);
+                               resetAfter("acquisition");
                                setAcquisitionSetId(setId);
                              }} />
-          {monitor.tiltSeriesOutputs.length > 1 ? (
+          {monitor.tiltSeriesOutputs.length > 0 ? (
             <FollowSelect heading="Tilt series" ariaLabel="Tilt series to follow"
-                          value={monitor.stages.find((stage) => stage.stage === "tiltseries")?.setId}
-                          options={monitor.tiltSeriesOutputs.map((output) => ({
-                            value: output.setId, protocolId: output.protocolId, status: output.status,
-                            label: output.label, detail: output.outputName,
-                          }))}
+                          value={stageSetId("tiltseries")}
+                          options={monitor.tiltSeriesOutputs.map(tomoOption)}
                           onChange={(setId) => {
                             setSelected(null);
+                            resetAfter("tiltseries");
                             setTsSetId(setId);
                           }} />
+          ) : null}
+          {(monitor.ctfOutputs?.length ?? 0) > 0 ? (
+            <FollowSelect heading="CTF" ariaLabel="Tomography CTF to follow" value={stageSetId("ctftomo")}
+                          options={(monitor.ctfOutputs ?? []).map(tomoOption)}
+                          onChange={(setId) => setCtfSetId(setId)} />
+          ) : null}
+          {(monitor.alignedOutputs?.length ?? 0) > 0 ? (
+            <FollowSelect heading="Alignment" ariaLabel="Alignment to follow" value={stageSetId("aligned")}
+                          options={(monitor.alignedOutputs ?? []).map(tomoOption)}
+                          onChange={(setId) => {
+                            resetAfter("aligned");
+                            setAlignedSetId(setId);
+                          }} />
+          ) : null}
+          {(monitor.tomogramsOutputs?.length ?? 0) > 0 ? (
+            <FollowSelect heading="Tomograms" ariaLabel="Tomograms to follow" value={stageSetId("tomograms")}
+                          options={(monitor.tomogramsOutputs ?? []).map(tomoOption)}
+                          onChange={(setId) => {
+                            resetAfter("tomograms");
+                            setTomogramsSetId(setId);
+                          }} />
+          ) : null}
+          {(monitor.pickingOutputs?.length ?? 0) > 0 ? (
+            <FollowSelect heading="Picking" ariaLabel="3D picking to follow" value={stageSetId("coordinates3d")}
+                          options={(monitor.pickingOutputs ?? []).map(tomoOption)}
+                          onChange={(setId) => setPickingSetId(setId)} />
           ) : null}
         </div>
       ) : null}
@@ -465,13 +515,14 @@ export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dar
             Session <HelpHint text={SESSION_HELP} />
           </div>
           <SortableCards order={cardOrder} onReorder={(ids) => onCardOrderChange?.(ids)} cards={[
-            ...(visibility.defocus !== false ? [{ id: "defocus", label: "Mean defocus", node: (
-              <SessionPlot {...plotProps} title="Mean defocus" unit="Å" rows={rows} value={(row) => row.defocusU}
-                           alerts={["minDefocus", "maxDefocus"]} thresholds={monitor.thresholds} empty={emptyDefocus} dark={dark} onPick={setSelected} byOrder={!monitor.streaming} />
-            ) }] : []),
+            // As the processing goes: the tilts kept, their CTF, their alignment, the particles
             ...(visibility.tilts !== false ? [{ id: "tilts", label: "Tilts kept", node: (
               <SessionPlot {...plotProps} title="Tilts kept" unit="tilts" rows={rows} value={(row) => row.enabledTilts}
                            alerts={["minTilts"]} thresholds={monitor.thresholds} empty="No tilt images in these tilt series yet." dark={dark} onPick={setSelected} byOrder={!monitor.streaming} />
+            ) }] : []),
+            ...(visibility.defocus !== false ? [{ id: "defocus", label: "Mean defocus", node: (
+              <SessionPlot {...plotProps} title="Mean defocus" unit="Å" rows={rows} value={(row) => row.defocusU}
+                           alerts={["minDefocus", "maxDefocus"]} thresholds={monitor.thresholds} empty={emptyDefocus} dark={dark} onPick={setSelected} byOrder={!monitor.streaming} />
             ) }] : []),
             ...(visibility.residual !== false ? [{ id: "residual", label: "Alignment residual", node: (
               <SessionPlot {...plotProps} title="Alignment residual" unit="px" rows={rows} value={(row) => row.residual}

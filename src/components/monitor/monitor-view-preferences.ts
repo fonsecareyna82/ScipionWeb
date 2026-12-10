@@ -11,10 +11,11 @@ export const MONITOR_SECTIONS = {
     ["distributions", "Distributions"], ["classes", "2D classes"],
   ],
   tomo: [
+    // In the order the data goes through the processing: tilts, their CTF, their alignment, the particles
+    ["summary", "Quality summary"],
     ["tomoSummary", "Tomography summary"],
     ["angular", "Angular coverage"],
-    ["summary", "Quality summary"],
-    ["pipeline", "Pipeline"], ["defocus", "Mean defocus"], ["tilts", "Tilts kept"],
+    ["pipeline", "Pipeline"], ["tilts", "Tilts kept"], ["defocus", "Mean defocus"],
     ["residual", "Alignment residual"], ["particles", "Particles per tomogram"], ["tiltSeries", "Tilt series table"],
   ],
 } as const;

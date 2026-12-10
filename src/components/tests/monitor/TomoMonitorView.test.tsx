@@ -158,6 +158,33 @@ describe("The tomography view of the monitor", () => {
     await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({ tsSetId: 11 })));
   });
 
+  it("offers each stage in the order of the processing, and a new alignment makes the later ones be chosen again", async () => {
+    const choice = (setId: number, protocolId: string, label: string, outputName: string) =>
+      ({ setId, protocolId, label, outputName, status: "finished" });
+    const data = {
+      ...tomo([row(1, "TS_01")]),
+      ctfOutputs: [choice(20, "3", "ctf", "CTFTomoSeries")],
+      alignedOutputs: [choice(30, "4", "align A", "TiltSeries"), choice(31, "6", "align B", "TiltSeries")],
+      tomogramsOutputs: [choice(50, "5", "reconstruct", "Tomograms")],
+      pickingOutputs: [choice(60, "7", "pick", "coordinates")],
+    };
+    const service = render(data);
+
+    await screen.findByRole("combobox", { name: "Alignment to follow" });
+    const order = ["Tilt series to follow", "Tomography CTF to follow", "Alignment to follow", "Tomograms to follow",
+                   "3D picking to follow"];
+    const boxes = screen.getAllByRole("combobox").map((box) => box.getAttribute("aria-label"))
+      .filter((name) => order.includes(name ?? ""));
+    expect(boxes).toEqual(order);
+
+    fireEvent.click(screen.getByRole("combobox", { name: "Alignment to follow" }));
+    const list = await screen.findByRole("listbox", { name: "Alignment to follow" });
+    fireEvent.click(within(list).getAllByRole("option")[1]);
+
+    await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      alignedSetId: 31, tomogramsSetId: null, pickingSetId: null })));
+  });
+
   it("follows another acquisition of tilt series when chosen", async () => {
     const acquisitions = [
       { setId: 10, stage: "tiltseriesmovies" as const, protocolId: "1", label: "import grid 1", outputName: "TiltSeriesMovies",
@@ -175,7 +202,7 @@ describe("The tomography view of the monitor", () => {
     expect(within(first).getByTestId("protocol-number-badge")).toHaveTextContent("1");
     fireEvent.click(first);
 
-    await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, { tsSetId: null, acquisitionSetId: 10 }));
+    await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({ tsSetId: null, acquisitionSetId: 10 })));
   });
 
   it("shows the central slice of each tomogram once", async () => {
@@ -242,8 +269,9 @@ describe("The tomography view of the monitor", () => {
 
     await screen.findByTestId("tomo-monitor");
     const lines = screen.getAllByTestId("tomo-session-plot").map((plot) => plot.getAttribute("data-threshold-lines"));
-    // Defocus between 1000 and 40000 A, at least 30 tilts; the residual has no threshold set
-    expect(lines).toEqual(["1000,40000", "30", ""]);
+    // In the order of the processing: at least 30 tilts, defocus between 1000 and 40000 A; the residual has no
+    // threshold set
+    expect(lines).toEqual(["30", "1000,40000", ""]);
   });
 
   it("opens the tilts of a tilt series by angle", async () => {
