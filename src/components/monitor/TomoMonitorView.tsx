@@ -24,7 +24,7 @@ import { chartXAxis, filterTimeRange, itemPositions, plotlyPointTime, readChartR
 import { tomoQualitySummary } from "./quality-summary-data";
 import type { SectionVisibility } from "./monitor-view-preferences";
 import ThresholdSliders, { previewAlerts, type ThresholdChanges } from "./ThresholdSliders";
-import { AcquisitionSelect, EmptyPlot, HelpHint, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
+import { AcquisitionSelect, EmptyPlot, FollowSelect, HelpHint, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
 import SortableCards from "./SortableCards";
 
 const THUMBNAIL_SIZE = 96;
@@ -417,20 +417,16 @@ export default function TomoMonitorView({ projectId, pollSeconds, reloadKey, dar
                                setAcquisitionSetId(setId);
                              }} />
           {monitor.tiltSeriesOutputs.length > 1 ? (
-          <label className="flex min-w-0 flex-col gap-1">
-            <span className="text-center text-[13px] font-medium text-app-muted">Tilt series</span>
-            <select aria-label="Tilt series to follow"
-                    className="rounded-lg border border-app-border bg-app-surface px-2 py-1 text-[13px] text-app-text"
-                    value={monitor.stages.find((stage) => stage.stage === "tiltseries")?.setId ?? ""}
-                    onChange={(event) => {
-                      setSelected(null);
-                      setTsSetId(Number(event.target.value));
-                    }}>
-              {monitor.tiltSeriesOutputs.map((output) => (
-                <option key={output.setId} value={output.setId}>{`${output.label} · ${output.outputName}`}</option>
-              ))}
-            </select>
-          </label>
+            <FollowSelect heading="Tilt series" ariaLabel="Tilt series to follow"
+                          value={monitor.stages.find((stage) => stage.stage === "tiltseries")?.setId}
+                          options={monitor.tiltSeriesOutputs.map((output) => ({
+                            value: output.setId, protocolId: output.protocolId, status: output.status,
+                            label: output.label, detail: output.outputName,
+                          }))}
+                          onChange={(setId) => {
+                            setSelected(null);
+                            setTsSetId(setId);
+                          }} />
           ) : null}
         </div>
       ) : null}

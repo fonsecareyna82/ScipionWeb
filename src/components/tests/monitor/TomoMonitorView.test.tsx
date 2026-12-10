@@ -143,6 +143,21 @@ describe("The tomography view of the monitor", () => {
     expect(screen.getByText(/no progress for 40 min, with 2 waiting/)).toBeInTheDocument();
   });
 
+  it("follows the tilt series chosen among several, told apart by their protocol's badge", async () => {
+    const data = tomo([row(1, "TS_01")]);
+    data.tiltSeriesOutputs.push({ setId: 11, protocolId: "2", label: "other", outputName: "tiltSeries", status: "finished" });
+    const service = render(data);
+
+    fireEvent.click(await screen.findByRole("combobox", { name: "Tilt series to follow" }));
+    const list = await screen.findByRole("listbox", { name: "Tilt series to follow" });
+    const options = within(list).getAllByRole("option");
+    expect(options.map((option) => within(option).getByTestId("protocol-number-badge").textContent)).toEqual(["1", "2"]);
+    expect(within(options[1]).getByRole("img", { name: "finished" })).toBeInTheDocument();
+    fireEvent.click(options[1]);
+
+    await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({ tsSetId: 11 })));
+  });
+
   it("follows another acquisition of tilt series when chosen", async () => {
     const acquisitions = [
       { setId: 10, stage: "tiltseriesmovies" as const, protocolId: "1", label: "import grid 1", outputName: "TiltSeriesMovies",
