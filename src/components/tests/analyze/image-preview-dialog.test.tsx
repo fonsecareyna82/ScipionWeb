@@ -33,6 +33,27 @@ describe("ImagePreviewDialog", () => {
     expect(loadFullImage).toHaveBeenCalledTimes(1);
   });
 
+  it("goes back to the quick image and to the full one again without reading them again", async () => {
+    const loadImage = vi.fn(async () => ({ url: "blob:quick", revoke: vi.fn() }));
+    const loadFullImage = vi.fn(async () => ({ url: "blob:full", revoke: vi.fn() }));
+    render(<ImagePreviewDialog image={source({ loadImage, loadFullImage })} onClose={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog", { name: "Image preview" });
+    await within(dialog).findByRole("img");
+    const button = within(dialog).getByRole("button", { name: "Full resolution" });
+
+    fireEvent.click(button);
+    await waitFor(() => expect(within(dialog).getByRole("img")).toHaveAttribute("src", "blob:full"));
+    fireEvent.click(button);
+    await waitFor(() => expect(within(dialog).getByRole("img")).toHaveAttribute("src", "blob:quick"));
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    expect(within(dialog).getByText(/^Preview/)).toBeInTheDocument();
+    fireEvent.click(button);
+    await waitFor(() => expect(within(dialog).getByRole("img")).toHaveAttribute("src", "blob:full"));
+
+    expect(loadImage).toHaveBeenCalledTimes(1);
+    expect(loadFullImage).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps the quick image when the full resolution one cannot be loaded, and lets it be asked again", async () => {
     const loadFullImage = vi.fn(async () => { throw new Error("too big"); });
     render(<ImagePreviewDialog image={source({ loadFullImage })} onClose={vi.fn()} />);

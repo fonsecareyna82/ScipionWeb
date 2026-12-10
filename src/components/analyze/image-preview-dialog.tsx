@@ -118,8 +118,9 @@ export function ImagePreviewDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fullQuality, setFullQuality] = useState<FullQuality>(null);
-  // Loads the full resolution image of the image shown; set while that image is open
-  const loadFullRef = useRef<(() => void) | null>(null);
+  // Shows the full resolution image of the image open (loading it the first time) or the quick one again
+  const showFullRef = useRef<((show: boolean) => void) | null>(null);
+  const [showingFull, setShowingFull] = useState(false);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [originalSize, setOriginalSize] = useState<{ width: number; height: number } | null>(null);
   const [overlayMarks, setOverlayMarks] = useState<ImagePreviewOverlayMarks | null>(null);
@@ -137,14 +138,14 @@ export function ImagePreviewDialog({
   const [showFullBadge, setShowFullBadge] = useState(false);
 
   useEffect(() => {
-    if (fullQuality !== "ready") {
+    if (!showingFull) {
       setShowFullBadge(false);
       return;
     }
     setShowFullBadge(true);
     const timer = window.setTimeout(() => setShowFullBadge(false), 2500);
     return () => window.clearTimeout(timer);
-  }, [fullQuality]);
+  }, [showingFull]);
 
   const externalWindowRef = useRef<Window | null>(null);
 
@@ -204,6 +205,7 @@ export function ImagePreviewDialog({
     setError(null);
     setLoading(!!image);
     setFullQuality(image?.loadFullImage ? "available" : null);
+    setShowingFull(false);
     setNaturalSize(null);
     setOriginalSize(null);
     resetView();
@@ -212,30 +214,29 @@ export function ImagePreviewDialog({
     if (!image) return;
 
     let cancelled = false;
-    let revokeCurrent: (() => void) | null = null;
-    let showingFull = false;
+    // Both images are kept once loaded: the full resolution button switches between them without reading again
+    let quick: ImagePreviewLoad | null = null;
+    let full: ImagePreviewLoad | null = null;
+    let wantFull = false;
     let quickFailure: unknown = null;
     let fullFailed = !image.loadFullImage;
     const controller = new AbortController();
 
-    const show = (result: ImagePreviewLoad, full: boolean) => {
-      if (cancelled || (showingFull && !full)) {
-        result.revoke();
-        return;
+    const display = () => {
+      if (cancelled) return;
+      const current = (wantFull && full) || quick || full;
+      if (!current) return;
+      if (current.originalWidth && current.originalHeight) {
+        setOriginalSize({ width: current.originalWidth, height: current.originalHeight });
       }
-      revokeCurrent?.();
-      revokeCurrent = result.revoke;
-      showingFull = full;
-      if (result.originalWidth && result.originalHeight) {
-        setOriginalSize({ width: result.originalWidth, height: result.originalHeight });
-      }
-      setPreviewUrl(result.url);
+      setPreviewUrl(current.url);
+      setShowingFull(current === full);
       setError(null);
       setLoading(false);
     };
     // An error shows only when neither image could be loaded.
     const failIfNothing = () => {
-      if (cancelled || revokeCurrent || !fullFailed || quickFailure === null) return;
+      if (cancelled || quick || full || !fullFailed || quickFailure === null) return;
       setError(getErrorMessage(quickFailure, "Failed to load image"));
       setLoading(false);
     };
@@ -243,40 +244,60 @@ export function ImagePreviewDialog({
     // The full resolution image is loaded when asked for, or when the quick one cannot be loaded
     let fullStarted = false;
     const loadFull = image.loadFullImage;
-    const startFull = loadFull ? () => {
-      if (cancelled || (fullStarted && !fullFailed)) return;
+    const startFull = () => {
+      if (!loadFull || cancelled || (fullStarted && !fullFailed)) return;
       fullStarted = true;
       fullFailed = false;
       setFullQuality("loading");
       void (async () => {
         try {
-          show(await loadFull(controller.signal), true);
-          if (!cancelled) setFullQuality("ready");
+          const result = await loadFull(controller.signal);
+          if (cancelled) {
+            result.revoke();
+            return;
+          }
+          full = result;
+          setFullQuality("ready");
+          display();
         } catch {
           fullFailed = true;
           if (!cancelled) setFullQuality("failed");
           failIfNothing();
         }
       })();
+    };
+    showFullRef.current = loadFull ? (show: boolean) => {
+      wantFull = show;
+      if (show && !full) startFull();
+      else display();
     } : null;
-    loadFullRef.current = startFull;
 
     void (async () => {
       try {
-        show(await image.loadImage(controller.signal), false);
+        const result = await image.loadImage(controller.signal);
+        if (cancelled) {
+          result.revoke();
+          return;
+        }
+        quick = result;
+        display();
       } catch (error) {
         quickFailure = error ?? new Error("Failed to load image");
-        if (startFull && !fullStarted) startFull();
-        else failIfNothing();
+        if (loadFull && !fullStarted) {
+          wantFull = true;
+          startFull();
+        } else failIfNothing();
       }
     })();
 
     return () => {
       cancelled = true;
-      loadFullRef.current = null;
+      showFullRef.current = null;
       controller.abort();
-      revokeCurrent?.();
-      revokeCurrent = null;
+      quick?.revoke();
+      full?.revoke();
+      quick = null;
+      full = null;
     };
   }, [image, resetView]);
 
@@ -698,15 +719,15 @@ export function ImagePreviewDialog({
                 {fullQuality ? (
                   <>
                     <Divider orientation="vertical" flexItem sx={{ my: 0.5 }} />
-                    <Tooltip title={fullQuality === "ready" ? "Showing the full resolution image"
-                      : "Load the image at its full resolution, without compression"} describeChild>
+                    <Tooltip title={showingFull ? "Back to the quick view"
+                      : "Show the image at its full resolution, without compression"} describeChild>
                       <span>
                         <Button
                           size="small"
-                          variant={fullQuality === "ready" ? "contained" : "outlined"}
-                          disabled={!previewUrl || fullQuality === "loading" || fullQuality === "ready"}
-                          onClick={() => loadFullRef.current?.()}
-                          aria-pressed={fullQuality === "ready"}
+                          variant={showingFull ? "contained" : "outlined"}
+                          disabled={!previewUrl || fullQuality === "loading"}
+                          onClick={() => showFullRef.current?.(!showingFull)}
+                          aria-pressed={showingFull}
                           sx={{ textTransform: "none", fontWeight: 650 }}
                         >
                           {fullQuality === "loading" ? "Loading full resolution…"
@@ -1075,7 +1096,7 @@ export function ImagePreviewDialog({
                   >
                     {fullQuality === "loading"
                       ? "Loading full resolution…"
-                      : fullQuality === "ready"
+                      : showingFull
                         ? "Full resolution"
                         : "Preview"}
                     {naturalSize ? ` · ${naturalSize.width} × ${naturalSize.height} px` : ""}

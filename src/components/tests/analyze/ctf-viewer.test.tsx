@@ -251,9 +251,7 @@ describe(
             await waitFor(() => expect(image).toHaveAttribute("src", `blob:full-${kind}`));
             expect(serviceMocks[method]).toHaveBeenCalledWith(1, 2, "outputCTF", "1", expect.objectContaining({ size: 1024, signal: expect.any(AbortSignal) }));
             expect(serviceMocks[method]).toHaveBeenCalledWith(1, 2, "outputCTF", "1", expect.objectContaining({ size: 4096, format: "png", signal: expect.any(AbortSignal) }));
-            // Every quick image read is released once the full one replaces it
             expect(detailRevokes.length).toBeGreaterThan(0);
-            detailRevokes.forEach((revokeDetail) => expect(revokeDetail).toHaveBeenCalledTimes(1));
             expect(thumbnail).toHaveAttribute("src", thumbnailUrl);
 
             fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
@@ -263,7 +261,9 @@ describe(
 
             fireEvent.click(within(dialog).getByRole("button", { name: "Close image preview" }));
             await waitFor(() => expect(screen.queryByRole("dialog", { name: "Image preview" })).not.toBeInTheDocument());
+            // Both images are kept while the viewer is open, to switch between them, and released when it closes
             expect(revokeFull).toHaveBeenCalledTimes(1);
+            detailRevokes.forEach((revokeDetail) => expect(revokeDetail).toHaveBeenCalledTimes(1));
             expect(thumbnail).toHaveAttribute("src", thumbnailUrl);
         });
 
