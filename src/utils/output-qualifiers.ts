@@ -19,6 +19,10 @@ export type OutputQualifier = {
 // Words that make an output the "not wanted" part of a split.
 const NEGATIVE_WORDS = /\b(discard(?:ed|s)?|reject(?:ed|s)?|bad|excluded?|fail(?:ed|ures?)?|outliers?|invalid|removed|unselected|wrong|junk|bin)\b/i;
 
+// The same, for an output with a type of its own (the failed tilt-series movies of an alignment that publishes
+// tilt series): only the clear words, not "bin" or "removed", which may name a kind of data
+const LONE_NEGATIVE_WORDS = /\b(discard(?:ed|s)?|reject(?:ed|s)?|bad|fail(?:ed|ures?)?|outliers?|invalid|junk)\b/i;
+
 // Short forms plugins use for their types in output names.
 const ABBREVIATIONS: Record<string, string[]> = {
   TiltSeries: ["Ts", "TS"],
@@ -92,7 +96,8 @@ function typeKey(output: QualifiableOutput): string {
 /**
  * The qualifiers of the outputs of one protocol that share their type with
  * another of its outputs (by output name). Outputs of a type of their own get
- * none: the node stays as it is when nothing is ambiguous.
+ * none, the node stays as it is when nothing is ambiguous, unless their name
+ * says they were discarded or failed.
  */
 export function ambiguousOutputQualifiers(outputs: QualifiableOutput[]): Map<string, OutputQualifier> {
   const byType = new Map<string, QualifiableOutput[]>();
@@ -103,7 +108,17 @@ export function ambiguousOutputQualifiers(outputs: QualifiableOutput[]): Map<str
   }
   const qualifiers = new Map<string, OutputQualifier>();
   for (const group of byType.values()) {
-    if (group.length < 2) continue;
+    if (group.length < 2) {
+      // Alone of its type, but what a protocol discarded still looks discarded
+      const [output] = group;
+      const label = String(output.label ?? "").trim();
+      const found = words(label || String(output.name)).match(LONE_NEGATIVE_WORDS);
+      if (found) {
+        const word = found[0];
+        qualifiers.set(String(output.name), { text: word.charAt(0).toUpperCase() + word.slice(1), negative: true });
+      }
+      continue;
+    }
     const texts = group.map((output) => {
       const label = String(output.label ?? "").trim();
       return label || qualifierFromName(output.name, output.pointerClass);

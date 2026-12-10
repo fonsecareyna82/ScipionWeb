@@ -52,4 +52,18 @@ describe("output qualifiers", () => {
       { name: "outputSetDiscarded", info: "SetOfMicrographs (2 items)" },
     ]).get("outputSetDiscarded")?.text).toBe("Discarded");
   });
+
+  it("marks an output of a type of its own as discarded when its name says so", () => {
+    const qualifiers = ambiguousOutputQualifiers([
+      { name: "tiltSeries", pointerClass: "SetOfTiltSeries" },
+      { name: "FailedTiltSeriesMovies", pointerClass: "SetOfTiltSeriesM" },
+      { name: "outputTomogramsBin2", pointerClass: "SetOfTomograms" },
+      { name: "outputCoordinatesRemoved", pointerClass: "SetOfCoordinates" },
+    ]);
+    expect(qualifiers.get("FailedTiltSeriesMovies")).toEqual({ text: "Failed", negative: true });
+    // The good output, and names that may tell a kind of data, stay as they are
+    expect(qualifiers.has("tiltSeries")).toBe(false);
+    expect(qualifiers.has("outputTomogramsBin2")).toBe(false);
+    expect(qualifiers.has("outputCoordinatesRemoved")).toBe(false);
+  });
 });
