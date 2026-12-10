@@ -1826,6 +1826,8 @@ export type StreamingMonitorAcquisition = {
   stage: "movies" | "micrographs" | "tiltseries" | "tiltseriesmovies";
   protocolId: string;
   label: string;
+  /** How its protocol is doing (running, finished…), for the colour beside its number. */
+  status?: string;
   outputName: string;
   items: number;
   /** Still open: more items come. */
@@ -1841,11 +1843,11 @@ export type StreamingMonitor = {
   acquisitionSetId: number | null;
   stages: StreamingMonitorStage[];
   flow: StreamingMonitorFlow | null;
-  ctfOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string }>;
+  ctfOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   /** The pickings the monitor could follow (it follows the one that goes furthest unless told). */
-  coordinatesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string }>;
+  coordinatesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   /** The 2D classifications of the project (the monitor follows the nearest to the picking unless told). */
-  classesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string }>;
+  classesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   thresholds: StreamingMonitorThresholds;
   exposures?: StreamingMonitorExposures | null;
   series: {
@@ -1924,7 +1926,7 @@ export type TomoMonitor = {
   acquisitionSetId: number | null;
   stages: StreamingMonitorStage[];
   flow: StreamingMonitorFlow | null;
-  tiltSeriesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string }>;
+  tiltSeriesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   tomograms: { setId: number; protocolId: string; outputName: string } | null;
   thresholds: StreamingMonitorThresholds;
   tiltSeries: TomoMonitorTiltSeries[];

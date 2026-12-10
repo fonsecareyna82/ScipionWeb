@@ -7,6 +7,13 @@ import { plotlyTime } from "@/components/monitor/monitor-time-range";
 import type { StreamingMonitor, StreamingMonitorPoint, StreamingMonitorThresholds } from "@/services/ProjectService";
 import { createProjectServiceMock, renderWithProviders } from "@/components/tests/test-utils";
 
+/** Opens one of the monitor's "to follow" lists and picks the option whose text has `text`. */
+async function chooseFollowed(listName: string, text: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: listName }));
+  const list = await screen.findByRole("listbox", { name: listName });
+  fireEvent.click(within(list).getAllByRole("option").find((option) => option.textContent?.includes(text))!);
+}
+
 const { wall } = vi.hoisted(() => ({
   // Plotly gives a zoom back in local wall time, with no zone (see plotlyTime)
   wall: (iso: string) => {
@@ -110,10 +117,12 @@ describe("StreamingMonitorView", () => {
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
 
     const select = await screen.findByRole("combobox", { name: "Acquisition to follow" });
-    expect(select).toHaveValue("110");
-    expect(screen.getByRole("option", { name: "● #11 import grid 2 · 8 movies" })).toBeInTheDocument();
+    // It shows the one followed: its protocol's number as a badge, its name and what it holds
+    expect(within(select).getByTestId("protocol-number-badge")).toHaveTextContent("11");
+    expect(select).toHaveTextContent("import grid 2");
+    expect(select).toHaveTextContent("8 movies");
 
-    fireEvent.change(select, { target: { value: "10" } });
+    await chooseFollowed("Acquisition to follow", "import grid 1");
 
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
       acquisitionSetId: 10, ctfSetId: null, coordinatesSetId: null, classesSetId: null, afterSetId: null })));
@@ -513,27 +522,54 @@ describe("StreamingMonitorView", () => {
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
     await screen.findByText("ctffind");
 
-    fireEvent.change(screen.getByLabelText("Picking to follow"), { target: { value: "41" } });
+    await chooseFollowed("Picking to follow", "template picking");
 
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
       coordinatesSetId: 41, afterSetId: null, afterPickSetId: null })));
   });
 
-  it("follows the 2D classes chosen among several, with their own picking", async () => {
+  it("lets the picking to follow be chosen with the keyboard", async () => {
     const several = answer([point(1)]);
-    several.classesOutputs = [
-      { setId: 90, protocolId: "9", label: "alignPCA-2D", outputName: "outputClasses" },
-      { setId: 91, protocolId: "19", label: "alignPCA-2D (2)", outputName: "outputClasses" },
+    several.coordinatesOutputs = [
+      { setId: 40, protocolId: "4", label: "cryolo", outputName: "outputCoordinates" },
+      { setId: 41, protocolId: "14", label: "template picking", outputName: "outputCoordinates" },
     ];
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(several);
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
     await screen.findByText("ctffind");
 
-    // Both share a name: the number of their protocol tells them apart
-    expect(screen.getByRole("option", { name: "#9 alignPCA-2D · outputClasses" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "#19 alignPCA-2D (2) · outputClasses" })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("2D classes to follow"), { target: { value: "91" } });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Picking to follow" }), { key: "ArrowDown" });
+    const list = await screen.findByRole("listbox", { name: "Picking to follow" });
+    const options = within(list).getAllByRole("option");
+    options[0].focus();
+    fireEvent.keyDown(list, { key: "ArrowDown" });
+    expect(options[1]).toHaveFocus();
+    fireEvent.keyDown(list, { key: "Enter" });
+
+    await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      coordinatesSetId: 41 })));
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "Picking to follow" })).not.toBeInTheDocument());
+  });
+
+  it("follows the 2D classes chosen among several, with their own picking", async () => {
+    const several = answer([point(1)]);
+    several.classesOutputs = [
+      { setId: 90, protocolId: "9", label: "alignPCA-2D", outputName: "outputClasses" },
+      { setId: 91, protocolId: "19", label: "alignPCA-2D (2)", outputName: "outputClasses", status: "failed" },
+    ];
+    const fetchStreamingMonitor = vi.fn().mockResolvedValue(several);
+    renderWithProviders(<StreamingMonitorView projectId={7} />,
+                        { service: createProjectServiceMock({ fetchStreamingMonitor }) });
+    await screen.findByText("ctffind");
+
+    // Both share a name: the number of their protocol, with the colour of its status, tells them apart
+    fireEvent.click(screen.getByRole("combobox", { name: "2D classes to follow" }));
+    const list = await screen.findByRole("listbox", { name: "2D classes to follow" });
+    const badges = within(list).getAllByTestId("protocol-number-badge");
+    expect(badges.map((badge) => badge.textContent)).toEqual(["9", "19"]);
+    expect(within(badges[1]).getByRole("img", { name: "failed" })).toBeInTheDocument();
+    fireEvent.click(within(list).getAllByRole("option")[1]);
 
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
       classesSetId: 91, coordinatesSetId: null, afterSetId: null })));

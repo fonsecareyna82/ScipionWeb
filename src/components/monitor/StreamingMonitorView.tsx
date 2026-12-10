@@ -38,7 +38,7 @@ import {
   type SeriesState,
 } from "./streaming-monitor-data";
 import StreamingMonitorThresholdsDialog from "./StreamingMonitorThresholdsDialog";
-import { AcquisitionSelect, HelpHint, followedOutputText, PlotHeader, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
+import { AcquisitionSelect, FollowSelect, HelpHint, type FollowOption, PlotHeader, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
 import TomoMonitorView from "./TomoMonitorView";
 import { AlertsButton, AlertsPanel, useUnseenAlerts, type MonitorAlert } from "./MonitorAlertsPanel";
 import LatestMicrographsTable, { LATEST_MICROGRAPHS } from "./LatestMicrographsTable";
@@ -55,6 +55,12 @@ import { useCardOrder } from "./monitor-card-order";
 import SortableCards from "./SortableCards";
 import ThresholdSliders, { previewAlerts, type ThresholdChanges } from "./ThresholdSliders";
 import { scatterTraceType } from "../../utils/plot-trace-type";
+
+/** An output the monitor can follow, for its list: the protocol's number and status, its name and the output. */
+function followOption(output: { setId: number; protocolId: string; label: string; outputName: string; status?: string }): FollowOption {
+  return { value: output.setId, protocolId: output.protocolId, status: output.status, label: output.label,
+           detail: output.outputName };
+}
 
 
 const PLOT_HEIGHT = 260;
@@ -786,55 +792,24 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                                    }} />
               ) : null}
               {mode === "spa" && monitor && monitor.ctfOutputs.length > 1 ? (
-                <label className="flex min-w-0 flex-col gap-1">
-                  <span className="text-center text-[13px] font-medium text-app-muted">CTF</span>
-                  <select
-                    aria-label="CTF output to follow"
-                    className="rounded-lg border border-app-border bg-app-surface px-2 py-1 text-[15px] text-app-text"
-                    value={ctfStage?.setId ?? ""}
-                    onChange={(event) => setCtfSetId(Number(event.target.value))}
-                  >
-                    {monitor.ctfOutputs.map((output) => (
-                      <option key={output.setId} value={output.setId}>{followedOutputText(output)}</option>
-                    ))}
-                  </select>
-                </label>
+                <FollowSelect heading="CTF" ariaLabel="CTF output to follow" value={ctfStage?.setId}
+                              options={monitor.ctfOutputs.map(followOption)}
+                              onChange={(setId) => setCtfSetId(setId)} />
               ) : null}
               {mode === "spa" && monitor && monitor.coordinatesOutputs.length > 1 ? (
-                <label className="flex min-w-0 flex-col gap-1">
-                  <span className="text-center text-[13px] font-medium text-app-muted">Picking</span>
-                  <select
-                    aria-label="Picking to follow"
-                    title="Picking to follow"
-                    className="rounded-lg border border-app-border bg-app-surface px-2 py-1 text-[15px] text-app-text"
-                    value={monitor.stages.find((stage) => stage.stage === "coordinates")?.setId ?? ""}
-                    onChange={(event) => setCoordinatesSetId(Number(event.target.value))}
-                  >
-                    {monitor.coordinatesOutputs.map((output) => (
-                      <option key={output.setId} value={output.setId}>{followedOutputText(output)}</option>
-                    ))}
-                  </select>
-                </label>
+                <FollowSelect heading="Picking" ariaLabel="Picking to follow"
+                              value={monitor.stages.find((stage) => stage.stage === "coordinates")?.setId}
+                              options={monitor.coordinatesOutputs.map(followOption)}
+                              onChange={(setId) => setCoordinatesSetId(setId)} />
               ) : null}
               {mode === "spa" && monitor && monitor.classesOutputs.length > 1 ? (
-                <label className="flex min-w-0 flex-col gap-1">
-                  <span className="text-center text-[13px] font-medium text-app-muted">2D classes</span>
-                  <select
-                    aria-label="2D classes to follow"
-                    title="2D classes to follow"
-                    className="rounded-lg border border-app-border bg-app-surface px-2 py-1 text-[15px] text-app-text"
-                    value={monitor.classes?.setId ?? ""}
-                    onChange={(event) => {
-                      // The classes asked for bring their own picking
-                      setCoordinatesSetId(null);
-                      setClassesSetId(Number(event.target.value));
-                    }}
-                  >
-                    {monitor.classesOutputs.map((output) => (
-                      <option key={output.setId} value={output.setId}>{followedOutputText(output)}</option>
-                    ))}
-                  </select>
-                </label>
+                <FollowSelect heading="2D classes" ariaLabel="2D classes to follow" value={monitor.classes?.setId}
+                              options={monitor.classesOutputs.map(followOption)}
+                              onChange={(setId) => {
+                                // The classes asked for bring their own picking
+                                setCoordinatesSetId(null);
+                                setClassesSetId(setId);
+                              }} />
               ) : null}
 
 

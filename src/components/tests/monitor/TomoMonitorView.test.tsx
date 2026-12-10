@@ -152,9 +152,13 @@ describe("The tomography view of the monitor", () => {
     ];
     const service = render({ ...tomo([row(1, "TS_01")]), acquisitions, acquisitionSetId: 15 });
 
-    const select = await screen.findByRole("combobox", { name: "Acquisition to follow" });
-    expect(screen.getByRole("option", { name: "#1 import grid 1 · 12 tilt series" })).toBeInTheDocument();
-    fireEvent.change(select, { target: { value: "10" } });
+    fireEvent.click(await screen.findByRole("combobox", { name: "Acquisition to follow" }));
+    const list = await screen.findByRole("listbox", { name: "Acquisition to follow" });
+    const first = within(list).getAllByRole("option")[0];
+    expect(first).toHaveTextContent("import grid 1");
+    expect(first).toHaveTextContent("12 tilt series");
+    expect(within(first).getByTestId("protocol-number-badge")).toHaveTextContent("1");
+    fireEvent.click(first);
 
     await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, { tsSetId: null, acquisitionSetId: 10 }));
   });

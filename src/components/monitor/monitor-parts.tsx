@@ -1,6 +1,7 @@
 // Pieces both views of the streaming monitor (single particle and tomography) show.
-import type { CSSProperties, ReactNode } from "react";
-import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, CheckCircle2, HelpCircle, Info } from "lucide-react";
+import { useId, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import Popover from "@mui/material/Popover";
+import { AlertTriangle, ArrowDown, ArrowRight, ArrowUp, CheckCircle2, ChevronDown, HelpCircle, Info } from "lucide-react";
 
 import type { StreamingMonitorAcquisition, StreamingMonitorFlow, StreamingMonitorStage } from "@/services/ProjectService";
 
@@ -271,9 +272,125 @@ const ACQUISITION_UNITS: Record<StreamingMonitorAcquisition["stage"], string> = 
   movies: "movies", micrographs: "micrographs", tiltseries: "tilt series", tiltseriesmovies: "tilt series",
 };
 
-/** An output the monitor can follow, with the number its protocol has in the graph, as several share a name. */
-export function followedOutputText(output: { protocolId: string; label: string; outputName: string }): string {
-  return `#${output.protocolId} ${output.label} · ${output.outputName}`;
+/** The colours the project graph gives each status, for the dot beside a protocol's number. */
+const STATUS_DOT_COLORS: Record<string, string> = {
+  running: "#918516",
+  scheduled: "#918516",
+  launched: "#1E90FF",
+  saved: "#1E90FF",
+  new: "#1E90FF",
+  finished: "#28A745",
+  failed: "#DC3545",
+  aborted: "#DC3545",
+  interactive: "#B45309",
+};
+
+/** A protocol's number as the project graph shows it (a dark pill), with a dot in the colour of its status. */
+export function ProtocolNumberBadge({ protocolId, status }: { protocolId: string; status?: string }) {
+  const normalized = String(status ?? "").toLowerCase();
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1" data-testid="protocol-number-badge">
+      <span className="inline-flex items-center justify-center rounded-full bg-[#555252] px-2 py-0.5 text-[13.5px] font-bold leading-none tabular-nums text-white dark:border dark:border-white/15 dark:bg-slate-900/80">
+        {protocolId}
+      </span>
+      {normalized ? (
+        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: STATUS_DOT_COLORS[normalized] ?? "var(--app-n-400)" }}
+              title={normalized} aria-label={normalized} role="img" />
+      ) : null}
+    </span>
+  );
+}
+
+export type FollowOption = {
+  value: number;
+  protocolId: string;
+  status?: string;
+  label: string;
+  /** Smaller text after the name: the output, or how many items. */
+  detail?: string;
+  /** Before the number: a mark such as the open-stream dot. */
+  prefix?: string;
+};
+
+function FollowOptionContent({ option }: { option: FollowOption }) {
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      {option.prefix ? <span aria-hidden="true">{option.prefix}</span> : null}
+      <ProtocolNumberBadge protocolId={option.protocolId} status={option.status} />
+      <span className="min-w-0 truncate">{option.label}</span>
+      {option.detail ? <span className="shrink-0 text-[13.5px] text-app-muted">{option.detail}</span> : null}
+    </span>
+  );
+}
+
+/**
+ * What the monitor follows among several (acquisition, CTF, picking, 2D classes): a list that shows each
+ * protocol's number as the graph does, which a plain select cannot draw. Arrows, Enter and Escape work.
+ */
+export function FollowSelect({ heading, ariaLabel, title, options, value, onChange }: {
+  heading: string;
+  ariaLabel: string;
+  title?: string;
+  options: FollowOption[];
+  value: number | null | undefined;
+  onChange: (value: number) => void;
+}) {
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  const listId = useId();
+  const itemsRef = useRef<Array<HTMLLIElement | null>>([]);
+  const selected = options.find((option) => option.value === value) ?? null;
+
+  const focusItem = (index: number) => itemsRef.current[Math.max(0, Math.min(options.length - 1, index))]?.focus();
+  const choose = (option: FollowOption) => {
+    setAnchor(null);
+    if (option.value !== value) onChange(option.value);
+  };
+  const onListKey = (event: KeyboardEvent<HTMLUListElement>) => {
+    const current = itemsRef.current.findIndex((item) => item === document.activeElement);
+    if (event.key === "ArrowDown") { event.preventDefault(); focusItem(current + 1); }
+    else if (event.key === "ArrowUp") { event.preventDefault(); focusItem(current - 1); }
+    else if (event.key === "Home") { event.preventDefault(); focusItem(0); }
+    else if (event.key === "End") { event.preventDefault(); focusItem(options.length - 1); }
+    else if ((event.key === "Enter" || event.key === " ") && current >= 0) { event.preventDefault(); choose(options[current]); }
+  };
+
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <span className="text-center text-[13px] font-medium text-app-muted">{heading}</span>
+      <button type="button" role="combobox" aria-label={ariaLabel} title={title ?? ariaLabel}
+              aria-haspopup="listbox" aria-expanded={Boolean(anchor)} aria-controls={anchor ? listId : undefined}
+              onClick={(event) => setAnchor(event.currentTarget)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown" || event.key === "ArrowUp") { event.preventDefault(); setAnchor(event.currentTarget); }
+              }}
+              className="flex min-w-0 max-w-[28rem] items-center gap-2 rounded-lg border border-app-border bg-app-surface px-2 py-1 text-left text-[15px] text-app-text hover:bg-app-hover">
+        {selected ? <FollowOptionContent option={selected} /> : <span className="text-app-muted">Choose…</span>}
+        <ChevronDown className="h-4 w-4 shrink-0 text-app-muted" aria-hidden="true" />
+      </button>
+      <Popover open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)}
+               container={anchor?.ownerDocument.body} disableScrollLock
+               anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
+               transformOrigin={{ vertical: "top", horizontal: "left" }}
+               TransitionProps={{ onEntered: () => focusItem(Math.max(0, options.findIndex((option) => option.value === value))) }}
+               slotProps={{ paper: { sx: { mt: 0.5, minWidth: anchor?.offsetWidth, maxWidth: "min(36rem, 90vw)",
+                 maxHeight: "min(420px, 70vh)", backgroundColor: "var(--app-surface)", color: "var(--app-text)",
+                 border: "1px solid var(--app-border)", borderRadius: 2 } } }}>
+        <ul id={listId} role="listbox" aria-label={ariaLabel} className="flex flex-col p-1" onKeyDown={onListKey}>
+          {options.map((option, index) => {
+            const isSelected = option.value === value;
+            return (
+              <li key={option.value} role="option" aria-selected={isSelected} tabIndex={-1}
+                  ref={(item) => { itemsRef.current[index] = item; }}
+                  onClick={() => choose(option)}
+                  className={`cursor-pointer rounded-md px-2 py-1.5 text-[15px] outline-none hover:bg-app-hover focus:bg-app-hover ${isSelected ? "bg-app-accent-soft font-medium" : ""}`}>
+                <FollowOptionContent option={option} />
+              </li>
+            );
+          })}
+        </ul>
+      </Popover>
+    </div>
+  );
 }
 
 /**
@@ -287,18 +404,13 @@ export function AcquisitionSelect({ acquisitions, value, onChange }: {
 }) {
   if (acquisitions.length < 2) return null;
   return (
-    <label className="flex min-w-0 flex-col gap-1">
-      <span className="text-center text-[13px] font-medium text-app-muted">Acquisition</span>
-      <select aria-label="Acquisition to follow" title="Each import of the project and what was made from it"
-              className="rounded-lg border border-app-border bg-app-surface px-2 py-1 text-[15px] text-app-text"
-              value={value ?? ""} onChange={(event) => onChange(Number(event.target.value))}>
-        {acquisitions.map((acquisition) => (
-          <option key={acquisition.setId} value={acquisition.setId}>
-            {`${acquisition.streaming ? "● " : ""}#${acquisition.protocolId} ${acquisition.label} · ${acquisition.items.toLocaleString()} `
-              + ACQUISITION_UNITS[acquisition.stage]}
-          </option>
-        ))}
-      </select>
-    </label>
+    <FollowSelect heading="Acquisition" ariaLabel="Acquisition to follow"
+                  title="Each import of the project and what was made from it"
+                  value={value} onChange={onChange}
+                  options={acquisitions.map((acquisition) => ({
+                    value: acquisition.setId, protocolId: acquisition.protocolId, status: acquisition.status,
+                    label: acquisition.label, prefix: acquisition.streaming ? "●" : undefined,
+                    detail: `${acquisition.items.toLocaleString()} ${ACQUISITION_UNITS[acquisition.stage]}`,
+                  }))} />
   );
 }
