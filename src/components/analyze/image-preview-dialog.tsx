@@ -73,7 +73,8 @@ export type ImagePreviewSource = {
   overlay?: ImagePreviewOverlay;
 };
 
-type FullQuality = "loading" | "ready" | "failed" | null;
+// "available": the full resolution image can be asked for; it is loaded only then, so the image opens fast
+type FullQuality = "available" | "loading" | "ready" | "failed" | null;
 
 // The colour the overlay marks are drawn in: chosen in the preview, kept for the next images
 const OVERLAY_COLOR_KEY = "scipionweb.imagePreview.overlayColor";
@@ -117,6 +118,8 @@ export function ImagePreviewDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fullQuality, setFullQuality] = useState<FullQuality>(null);
+  // Loads the full resolution image of the image shown; set while that image is open
+  const loadFullRef = useRef<(() => void) | null>(null);
   const [naturalSize, setNaturalSize] = useState<{ width: number; height: number } | null>(null);
   const [originalSize, setOriginalSize] = useState<{ width: number; height: number } | null>(null);
   const [overlayMarks, setOverlayMarks] = useState<ImagePreviewOverlayMarks | null>(null);
@@ -200,7 +203,7 @@ export function ImagePreviewDialog({
     setPreviewUrl(null);
     setError(null);
     setLoading(!!image);
-    setFullQuality(image?.loadFullImage ? "loading" : null);
+    setFullQuality(image?.loadFullImage ? "available" : null);
     setNaturalSize(null);
     setOriginalSize(null);
     resetView();
@@ -237,17 +240,14 @@ export function ImagePreviewDialog({
       setLoading(false);
     };
 
-    void (async () => {
-      try {
-        show(await image.loadImage(controller.signal), false);
-      } catch (error) {
-        quickFailure = error ?? new Error("Failed to load image");
-        failIfNothing();
-      }
-    })();
-
-    if (image.loadFullImage) {
-      const loadFull = image.loadFullImage;
+    // The full resolution image is loaded when asked for, or when the quick one cannot be loaded
+    let fullStarted = false;
+    const loadFull = image.loadFullImage;
+    const startFull = loadFull ? () => {
+      if (cancelled || (fullStarted && !fullFailed)) return;
+      fullStarted = true;
+      fullFailed = false;
+      setFullQuality("loading");
       void (async () => {
         try {
           show(await loadFull(controller.signal), true);
@@ -258,10 +258,22 @@ export function ImagePreviewDialog({
           failIfNothing();
         }
       })();
-    }
+    } : null;
+    loadFullRef.current = startFull;
+
+    void (async () => {
+      try {
+        show(await image.loadImage(controller.signal), false);
+      } catch (error) {
+        quickFailure = error ?? new Error("Failed to load image");
+        if (startFull && !fullStarted) startFull();
+        else failIfNothing();
+      }
+    })();
 
     return () => {
       cancelled = true;
+      loadFullRef.current = null;
       controller.abort();
       revokeCurrent?.();
       revokeCurrent = null;
@@ -682,6 +694,28 @@ export function ImagePreviewDialog({
                     </span>
                   </Tooltip>
                 </Box>
+
+                {fullQuality ? (
+                  <>
+                    <Divider orientation="vertical" flexItem sx={{ my: 0.5 }} />
+                    <Tooltip title={fullQuality === "ready" ? "Showing the full resolution image"
+                      : "Load the image at its full resolution, without compression"} describeChild>
+                      <span>
+                        <Button
+                          size="small"
+                          variant={fullQuality === "ready" ? "contained" : "outlined"}
+                          disabled={!previewUrl || fullQuality === "loading" || fullQuality === "ready"}
+                          onClick={() => loadFullRef.current?.()}
+                          aria-pressed={fullQuality === "ready"}
+                          sx={{ textTransform: "none", fontWeight: 650 }}
+                        >
+                          {fullQuality === "loading" ? "Loading full resolution…"
+                            : fullQuality === "failed" ? "Full resolution (try again)" : "Full resolution"}
+                        </Button>
+                      </span>
+                    </Tooltip>
+                  </>
+                ) : null}
 
                 {image?.overlay ? (
                   <>

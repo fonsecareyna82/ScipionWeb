@@ -227,20 +227,33 @@ describe(
             render(<CtfViewer projectId={1} protocolId={2} outputName="outputCTF" />);
             const thumbnail = await screen.findByAltText(alt);
             const thumbnailUrl = thumbnail.getAttribute("src");
-            const revoke = vi.fn();
             const revokeFull = vi.fn();
-            serviceMocks[method]
-                .mockResolvedValueOnce({ url: `blob:detail-${kind}`, revoke })
-                .mockResolvedValueOnce({ url: `blob:full-${kind}`, revoke: revokeFull });
+            // Answered by the size asked for: the viewer may read its thumbnails again meanwhile
+            const detailRevokes: Array<ReturnType<typeof vi.fn>> = [];
+            const thumbnailAnswer = serviceMocks[method].getMockImplementation();
+            serviceMocks[method].mockImplementation(async (...args: any[]) => {
+                const size = args[4]?.size;
+                if (size === 1024) {
+                    const revokeDetail = vi.fn();
+                    detailRevokes.push(revokeDetail);
+                    return { url: `blob:detail-${kind}`, revoke: revokeDetail };
+                }
+                if (size === 4096) return { url: `blob:full-${kind}`, revoke: revokeFull };
+                return thumbnailAnswer ? thumbnailAnswer(...args) : { url: thumbnailUrl, revoke: vi.fn() };
+            });
 
             fireEvent.doubleClick(thumbnail);
             const dialog = await screen.findByRole("dialog", { name: "Image preview" });
             const image = await within(dialog).findByRole("img");
-            // The quick image first, then the full resolution, lossless one.
+            // The quick image first; the full resolution, lossless one when asked for.
+            await waitFor(() => expect(image).toHaveAttribute("src", `blob:detail-${kind}`));
+            fireEvent.click(within(dialog).getByRole("button", { name: "Full resolution" }));
             await waitFor(() => expect(image).toHaveAttribute("src", `blob:full-${kind}`));
             expect(serviceMocks[method]).toHaveBeenCalledWith(1, 2, "outputCTF", "1", expect.objectContaining({ size: 1024, signal: expect.any(AbortSignal) }));
             expect(serviceMocks[method]).toHaveBeenCalledWith(1, 2, "outputCTF", "1", expect.objectContaining({ size: 4096, format: "png", signal: expect.any(AbortSignal) }));
-            expect(revoke).toHaveBeenCalledTimes(1);
+            // Every quick image read is released once the full one replaces it
+            expect(detailRevokes.length).toBeGreaterThan(0);
+            detailRevokes.forEach((revokeDetail) => expect(revokeDetail).toHaveBeenCalledTimes(1));
             expect(thumbnail).toHaveAttribute("src", thumbnailUrl);
 
             fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));

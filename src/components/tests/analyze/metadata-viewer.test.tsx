@@ -1396,7 +1396,9 @@ describe("MetadataViewer", () => {
                     "img",
                 );
 
-        // The quick image is replaced by the full resolution, lossless one.
+        // The quick image is replaced by the full resolution, lossless one when asked for.
+        await waitFor(() => expect(within(dialog).getByRole("button", { name: "Full resolution" })).toBeEnabled());
+        fireEvent.click(within(dialog).getByRole("button", { name: "Full resolution" }));
         await waitFor(() => expect(preview).toHaveAttribute("src", "blob:preview-full"));
         expect(within(dialog).getByTestId("preview-quality-badge")).toHaveTextContent(/^Full resolution/);
 

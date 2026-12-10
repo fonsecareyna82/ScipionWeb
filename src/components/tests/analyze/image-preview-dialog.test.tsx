@@ -13,32 +13,37 @@ function source(overrides: Partial<ImagePreviewSource>): ImagePreviewSource {
 }
 
 describe("ImagePreviewDialog", () => {
-  it("shows on the image that the full resolution one is loading, then that it arrived", async () => {
+  it("opens with the quick image only, and loads the full resolution one when asked", async () => {
     let resolveFull!: (result: { url: string; revoke: () => void }) => void;
-    render(
-      <ImagePreviewDialog
-        image={source({ loadFullImage: () => new Promise((done) => { resolveFull = done; }) })}
-        onClose={vi.fn()}
-      />,
-    );
+    const loadFullImage = vi.fn(() => new Promise<{ url: string; revoke: () => void }>((done) => { resolveFull = done; }));
+    render(<ImagePreviewDialog image={source({ loadFullImage })} onClose={vi.fn()} />);
     const dialog = await screen.findByRole("dialog", { name: "Image preview" });
+    expect(await within(dialog).findByRole("img")).toHaveAttribute("src", "blob:quick");
+    expect(loadFullImage).not.toHaveBeenCalled();
+    expect(within(dialog).queryByTestId("preview-quality-badge")).not.toBeInTheDocument();
+
+    const button = within(dialog).getByRole("button", { name: "Full resolution" });
+    expect(button).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(button);
     expect(await within(dialog).findByTestId("preview-quality-badge")).toHaveTextContent("Loading full resolution…");
     resolveFull({ url: "blob:full", revoke: vi.fn() });
     await waitFor(() => expect(within(dialog).getByTestId("preview-quality-badge")).toHaveTextContent(/^Full resolution/));
     expect(within(dialog).getByRole("img")).toHaveAttribute("src", "blob:full");
+    expect(within(dialog).getByRole("button", { name: "Full resolution" })).toHaveAttribute("aria-pressed", "true");
+    expect(loadFullImage).toHaveBeenCalledTimes(1);
   });
 
-  it("keeps the quick image when the full resolution one cannot be loaded", async () => {
-    render(
-      <ImagePreviewDialog
-        image={source({ loadFullImage: async () => { throw new Error("too big"); } })}
-        onClose={vi.fn()}
-      />,
-    );
+  it("keeps the quick image when the full resolution one cannot be loaded, and lets it be asked again", async () => {
+    const loadFullImage = vi.fn(async () => { throw new Error("too big"); });
+    render(<ImagePreviewDialog image={source({ loadFullImage })} onClose={vi.fn()} />);
     const dialog = await screen.findByRole("dialog", { name: "Image preview" });
-    await waitFor(() => expect(within(dialog).getByText(/^Preview/)).toBeInTheDocument());
+    await within(dialog).findByRole("img");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Full resolution" }));
+    const retry = await within(dialog).findByRole("button", { name: "Full resolution (try again)" });
     expect(within(dialog).getByRole("img")).toHaveAttribute("src", "blob:quick");
     expect(within(dialog).queryByText("Image preview unavailable")).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() => expect(loadFullImage).toHaveBeenCalledTimes(2));
   });
 
   it("shows the full resolution image when only it can be loaded", async () => {
@@ -70,25 +75,6 @@ describe("ImagePreviewDialog", () => {
     const dialog = await screen.findByRole("dialog", { name: "Image preview" });
     expect(await within(dialog).findByText("Image preview unavailable")).toBeInTheDocument();
     expect(within(dialog).getByText("Unreadable file")).toBeInTheDocument();
-  });
-
-  it("does not let a late quick image replace the full resolution one", async () => {
-    let resolveQuick!: (result: { url: string; revoke: () => void }) => void;
-    const revokeQuick = vi.fn();
-    render(
-      <ImagePreviewDialog
-        image={source({
-          loadImage: () => new Promise((done) => { resolveQuick = done; }),
-          loadFullImage: async () => ({ url: "blob:full", revoke: vi.fn() }),
-        })}
-        onClose={vi.fn()}
-      />,
-    );
-    const dialog = await screen.findByRole("dialog", { name: "Image preview" });
-    expect(await within(dialog).findByRole("img")).toHaveAttribute("src", "blob:full");
-    resolveQuick({ url: "blob:quick", revoke: revokeQuick });
-    await waitFor(() => expect(revokeQuick).toHaveBeenCalledTimes(1));
-    expect(within(dialog).getByRole("img")).toHaveAttribute("src", "blob:full");
   });
 
   it("draws the overlay points over the image in the pixels of the image it was scaled from", async () => {
