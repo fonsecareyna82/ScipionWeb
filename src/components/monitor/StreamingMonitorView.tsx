@@ -795,13 +795,22 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
               {mode === "spa" && monitor && monitor.ctfOutputs.length > 1 ? (
                 <FollowSelect heading="CTF" ariaLabel="CTF output to follow" value={ctfStage?.setId}
                               options={monitor.ctfOutputs.map(followOption)}
-                              onChange={(setId) => setCtfSetId(setId)} />
+                              onChange={(setId) => {
+                                // The picking and the classes are chosen again among those of this CTF
+                                setCoordinatesSetId(null);
+                                setClassesSetId(null);
+                                setCtfSetId(setId);
+                              }} />
               ) : null}
               {mode === "spa" && monitor && monitor.coordinatesOutputs.length > 1 ? (
                 <FollowSelect heading="Picking" ariaLabel="Picking to follow"
                               value={monitor.stages.find((stage) => stage.stage === "coordinates")?.setId}
                               options={monitor.coordinatesOutputs.map(followOption)}
-                              onChange={(setId) => setCoordinatesSetId(setId)} />
+                              onChange={(setId) => {
+                                // The classes are chosen again among those of this picking
+                                setClassesSetId(null);
+                                setCoordinatesSetId(setId);
+                              }} />
               ) : null}
               {mode === "spa" && monitor && monitor.classesOutputs.length > 1 ? (
                 <FollowSelect heading="2D classes" ariaLabel="2D classes to follow" value={monitor.classes?.setId}

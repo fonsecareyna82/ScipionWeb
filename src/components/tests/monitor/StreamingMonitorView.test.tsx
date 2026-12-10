@@ -529,6 +529,36 @@ describe("StreamingMonitorView", () => {
       coordinatesSetId: 41, afterSetId: null, afterPickSetId: null })));
   });
 
+  it("chooses again what comes below when something above changes, to stay in one branch", async () => {
+    const several = answer([point(1)]);
+    several.ctfOutputs = [
+      { setId: 30, protocolId: "3", label: "ctffind", outputName: "outputCTF" },
+      { setId: 31, protocolId: "13", label: "gctf", outputName: "outputCTF" },
+    ];
+    several.coordinatesOutputs = [
+      { setId: 40, protocolId: "4", label: "cryolo", outputName: "outputCoordinates" },
+      { setId: 41, protocolId: "14", label: "template picking", outputName: "outputCoordinates" },
+    ];
+    several.classesOutputs = [
+      { setId: 90, protocolId: "9", label: "alignPCA-2D", outputName: "outputClasses" },
+      { setId: 91, protocolId: "19", label: "alignPCA-2D (2)", outputName: "outputClasses" },
+    ];
+    const fetchStreamingMonitor = vi.fn().mockResolvedValue(several);
+    renderWithProviders(<StreamingMonitorView projectId={7} />,
+                        { service: createProjectServiceMock({ fetchStreamingMonitor }) });
+    await screen.findByRole("combobox", { name: "CTF output to follow" });
+
+    await chooseFollowed("2D classes to follow", "alignPCA-2D (2)");
+    await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      classesSetId: 91 })));
+    await chooseFollowed("Picking to follow", "template picking");
+    await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      coordinatesSetId: 41, classesSetId: null })));
+    await chooseFollowed("CTF output to follow", "gctf");
+    await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      ctfSetId: 31, coordinatesSetId: null, classesSetId: null })));
+  });
+
   it("lets the picking to follow be chosen with the keyboard", async () => {
     const several = answer([point(1)]);
     several.coordinatesOutputs = [
