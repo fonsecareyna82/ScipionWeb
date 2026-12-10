@@ -134,7 +134,7 @@ describe("StreamingMonitorView", () => {
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
 
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     const handles = () => screen.getAllByRole("button", { name: /^Move / }).map((button) => button.getAttribute("aria-label"));
     expect(handles()).toEqual(["Move Drift", "Move Astigmatism |U − V|", "Move CTF resolution", "Move Defocus"]);
 
@@ -155,7 +155,7 @@ describe("StreamingMonitorView", () => {
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
 
-    expect(await screen.findByText("ctffind")).toBeInTheDocument();
+    expect((await screen.findAllByText("ctffind")).length).toBeGreaterThan(0);
     expect(screen.getAllByTestId("monitor-stage")).toHaveLength(2);
     expect(screen.getAllByText("3 waiting")).toHaveLength(2);
     expect(screen.getAllByTestId("monitor-plot")).toHaveLength(4);
@@ -170,7 +170,7 @@ describe("StreamingMonitorView", () => {
     expect(screen.getByRole("img", { name: /Each card is a step of the processing chain/ })).toBeInTheDocument();
     expect(within(panel).getByRole("img", { name: /Each line is a run of consecutive items/ })).toBeInTheDocument();
     expect(screen.getAllByRole("img", { name: /Each point is a micrograph/ })).toHaveLength(4);
-    expect(fetchStreamingMonitor).toHaveBeenCalledWith(7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
+    expect(fetchStreamingMonitor).toHaveBeenCalledWith(7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
   });
 
   it("customizes multiple sections without closing the picker or changing thresholds", async () => {
@@ -179,7 +179,7 @@ describe("StreamingMonitorView", () => {
     renderWithProviders(<StreamingMonitorView projectId={7} />, {
       service: createProjectServiceMock({ fetchStreamingMonitor, saveStreamingMonitorThresholds }),
     });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     expect(screen.getByRole("combobox", { name: "Refresh every" }).closest("label"))
       .toHaveTextContent("Refresh every");
     expect(screen.getByRole("button", { name: "Customize view" }).nextElementSibling)
@@ -204,13 +204,13 @@ describe("StreamingMonitorView", () => {
   it("restores hidden sections when the monitor is opened again", async () => {
     const service = createProjectServiceMock({ fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1)])) });
     const first = renderWithProviders(<StreamingMonitorView projectId={7} />, { service });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     fireEvent.click(screen.getByRole("button", { name: "Customize view" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Drift" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Distributions" }));
     first.unmount();
     renderWithProviders(<StreamingMonitorView projectId={8} />, { service });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     expect(screen.getAllByTestId("monitor-plot")).toHaveLength(3);
     expect(screen.queryByTestId("monitor-histogram")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Alerts" })).toBeInTheDocument();
@@ -243,7 +243,7 @@ describe("StreamingMonitorView", () => {
     const saveStreamingMonitorThresholds = vi.fn();
     const service = createProjectServiceMock({ fetchStreamingMonitor, saveStreamingMonitorThresholds });
     const view = renderWithProviders(<StreamingMonitorView projectId={7} />, { service });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     expect(screen.getByTestId("quality-within-percent")).toHaveTextContent("75%");
     fireEvent.click(screen.getByRole("button", { name: "Thresholds" }));
     expect(screen.getByLabelText("Quality summary window")).toHaveValue(100);
@@ -338,7 +338,7 @@ describe("StreamingMonitorView", () => {
       })) };
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(next);
     renderWithProviders(<StreamingMonitorView projectId={7} />, { service: createProjectServiceMock({ fetchStreamingMonitor }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     fireEvent.change(screen.getByRole("combobox", { name: "Chart time range" }), { target: { value: "30m" } });
     expect(screen.getByRole("button", { name: "Resolution" })).toHaveAttribute("data-points", "2");
     expect(screen.getAllByRole("button", { name: "Selected micrographs" })).toHaveLength(2);
@@ -367,7 +367,7 @@ describe("StreamingMonitorView", () => {
       point(2, { time: "2026-10-21T11:40:00Z" }), point(3, { time: "2026-10-21T11:55:00Z" })]);
     next.streaming = false;
     renderWithProviders(<StreamingMonitorView projectId={7} />, { service: createProjectServiceMock({ fetchStreamingMonitor: vi.fn().mockResolvedValue(next) }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     fireEvent.change(screen.getByRole("combobox", { name: "Chart time range" }), { target: { value: "30m" } });
     expect(screen.getByRole("button", { name: "Resolution" })).toHaveAttribute("data-first-x", "2");
     fireEvent.click(screen.getByRole("button", { name: "Zoom time Resolution" }));
@@ -384,7 +384,7 @@ describe("StreamingMonitorView", () => {
       service: createProjectServiceMock({ fetchStreamingMonitor: vi.fn().mockResolvedValue(answer(many)) }),
     });
 
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     expect(screen.getAllByTestId("monitor-histogram")).toHaveLength(2);
     const all = screen.getAllByRole("button", { name: "All micrographs" });
     const last = screen.getAllByRole("button", { name: "Last 50" });
@@ -403,7 +403,7 @@ describe("StreamingMonitorView", () => {
       service: createProjectServiceMock({ fetchStreamingMonitor, fetchCTFMicrographImageObjectUrl, fetchCTFPsdImageObjectUrl }),
     });
 
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     expect(screen.getAllByTestId("latest-micrograph").map((row) => row.textContent)).toEqual([
       expect.stringContaining("mic_2"), expect.stringContaining("mic_1")]);
     expect(screen.getByText("1500 Å")).toHaveClass("text-app-danger");
@@ -521,7 +521,7 @@ describe("StreamingMonitorView", () => {
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(several);
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     await chooseFollowed("Picking to follow", "template picking");
 
@@ -539,6 +539,10 @@ describe("StreamingMonitorView", () => {
       { setId: 40, protocolId: "4", label: "cryolo", outputName: "outputCoordinates" },
       { setId: 41, protocolId: "14", label: "template picking", outputName: "outputCoordinates" },
     ];
+    several.particlesOutputs = [
+      { setId: 50, protocolId: "5", label: "extract", outputName: "outputParticles" },
+      { setId: 51, protocolId: "25", label: "screen", outputName: "outputParticles" },
+    ];
     several.classesOutputs = [
       { setId: 90, protocolId: "9", label: "alignPCA-2D", outputName: "outputClasses" },
       { setId: 91, protocolId: "19", label: "alignPCA-2D (2)", outputName: "outputClasses" },
@@ -547,16 +551,36 @@ describe("StreamingMonitorView", () => {
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
     await screen.findByRole("combobox", { name: "CTF output to follow" });
+    // In the order of the processing
+    expect(screen.getAllByRole("combobox", { name: /to follow$/ }).map((box) => box.getAttribute("aria-label"))).toEqual([
+      "CTF output to follow", "Picking to follow", "Particles to follow", "2D classes to follow"]);
 
     await chooseFollowed("2D classes to follow", "alignPCA-2D (2)");
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
       classesSetId: 91 })));
+    await chooseFollowed("Particles to follow", "screen");
+    await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      particlesSetId: 51, classesSetId: null })));
     await chooseFollowed("Picking to follow", "template picking");
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
-      coordinatesSetId: 41, classesSetId: null })));
+      coordinatesSetId: 41, particlesSetId: null, classesSetId: null })));
     await chooseFollowed("CTF output to follow", "gctf");
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
-      ctfSetId: 31, coordinatesSetId: null, classesSetId: null })));
+      ctfSetId: 31, coordinatesSetId: null, particlesSetId: null, classesSetId: null })));
+  });
+
+  it("says what it follows even when there is a single choice", async () => {
+    const single = answer([point(1)]);
+    single.particlesOutputs = [{ setId: 50, protocolId: "5", label: "extract", outputName: "outputParticles" }];
+    single.stages = [...single.stages, { stage: "particles", setId: 50, protocolId: "5", protocolClassName: "ProtExtract",
+      label: "extract", status: "running", outputName: "outputParticles", setClassName: "SetOfParticles", items: 900,
+      maxItemId: 900, streaming: true, perMinute: 10, trend: "steady", behind: 0 }];
+    renderWithProviders(<StreamingMonitorView projectId={7} />,
+                        { service: createProjectServiceMock({ fetchStreamingMonitor: vi.fn().mockResolvedValue(single) }) });
+
+    const particles = await screen.findByRole("combobox", { name: "Particles to follow" });
+    expect(within(particles).getByTestId("protocol-number-badge")).toHaveTextContent("5");
+    expect(screen.getByRole("combobox", { name: "CTF output to follow" })).toHaveTextContent("ctffind");
   });
 
   it("lets the picking to follow be chosen with the keyboard", async () => {
@@ -568,7 +592,7 @@ describe("StreamingMonitorView", () => {
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(several);
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     fireEvent.keyDown(screen.getByRole("combobox", { name: "Picking to follow" }), { key: "ArrowDown" });
     const list = await screen.findByRole("listbox", { name: "Picking to follow" });
@@ -592,7 +616,7 @@ describe("StreamingMonitorView", () => {
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(several);
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     // Both share a name: the number of their protocol, with the colour of its status, tells them apart
     fireEvent.click(screen.getByRole("combobox", { name: "2D classes to follow" }));
@@ -625,14 +649,14 @@ describe("StreamingMonitorView", () => {
       .mockResolvedValue(answer([point(3)]));
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     await act(async () => {
       vi.advanceTimersByTime(15000 + 100);
     });
 
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenCalledTimes(2));
-    expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 2, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
+    expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 2, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Resolution" })[0]).toHaveAttribute("data-points", "3"));
   });
 
@@ -641,7 +665,7 @@ describe("StreamingMonitorView", () => {
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(answer([point(1)]));
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     fireEvent.change(screen.getByLabelText("Refresh every"), { target: { value: "5" } });
     await act(async () => {
@@ -674,7 +698,7 @@ describe("StreamingMonitorView", () => {
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
 
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Resolution" })[0]).toHaveAttribute("data-points", "2"));
-    expect(fetchStreamingMonitor).toHaveBeenNthCalledWith(2, 7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 1, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
+    expect(fetchStreamingMonitor).toHaveBeenNthCalledWith(2, 7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 1, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
   });
 
   it("tints the cards of each phase of the stream with one quiet hue", async () => {
@@ -682,7 +706,7 @@ describe("StreamingMonitorView", () => {
     renderWithProviders(<StreamingMonitorView projectId={7} />,
                         { service: createProjectServiceMock({ fetchStreamingMonitor: vi.fn().mockResolvedValue(answer) }) });
 
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
     const [micrographs, ctf, coordinates] = screen.getAllByTestId("monitor-stage")
       .map((card) => card.getAttribute("data-phase-hue"));
     expect(micrographs).toBe(ctf);
@@ -938,7 +962,7 @@ describe("StreamingMonitorView", () => {
     renderWithProviders(<StreamingMonitorView projectId={7} />, {
       service: createProjectServiceMock({ fetchStreamingMonitor, saveStreamingMonitorThresholds }),
     });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     fireEvent.click(screen.getByRole("button", { name: "Thresholds" }));
     fireEvent.change(screen.getByLabelText("CTF resolution worse than"), { target: { value: "6" } });
@@ -951,7 +975,7 @@ describe("StreamingMonitorView", () => {
       maxTotalDrift: 45, minParticles: null, maxDoseDifference: 5,
     }));
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(
-      7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 }));
+      7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 }));
   });
 
   it("refuses a threshold that is not a positive number", async () => {
@@ -961,7 +985,7 @@ describe("StreamingMonitorView", () => {
         fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([])), saveStreamingMonitorThresholds,
       }),
     });
-    await screen.findByText("ctffind");
+    await screen.findAllByText("ctffind");
 
     fireEvent.click(screen.getByRole("button", { name: "Thresholds" }));
     fireEvent.change(screen.getByLabelText("Total drift above"), { target: { value: "-3" } });

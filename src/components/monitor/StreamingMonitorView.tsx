@@ -415,6 +415,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   const [ctfSetId, setCtfSetId] = useState<number | null>(null);
   const [coordinatesSetId, setCoordinatesSetId] = useState<number | null>(null);
   const [classesSetId, setClassesSetId] = useState<number | null>(null);
+  const [particlesSetId, setParticlesSetId] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const [thresholdChanges, setThresholdChanges] = useState<ThresholdChanges>({});
   const thresholdAutosaveTimerRef = useRef<number | null>(null);
@@ -444,7 +445,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
     requestRevisionRef.current += 1;
   }, []);
   const requestRevisionRef = useRef(0);
-  const requestKey = JSON.stringify([projectId, acquisitionSetId, ctfSetId, coordinatesSetId, classesSetId]);
+  const requestKey = JSON.stringify([projectId, acquisitionSetId, ctfSetId, coordinatesSetId, particlesSetId, classesSetId]);
   const requestKeyRef = useRef(requestKey);
   requestKeyRef.current = requestKey;
   const latestLoadRef = useRef<(fromScratch?: boolean) => Promise<void>>(async () => {});
@@ -469,6 +470,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
           acquisitionSetId,
           ctfSetId,
           coordinatesSetId,
+          particlesSetId,
           classesSetId,
           afterSetId: current.setId,
           afterRowId: current.lastRowId,
@@ -502,7 +504,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
         void latestLoadRef.current(true);
       }
     }
-  }, [svc, projectId, acquisitionSetId, ctfSetId, coordinatesSetId, classesSetId]);
+  }, [svc, projectId, acquisitionSetId, ctfSetId, coordinatesSetId, particlesSetId, classesSetId]);
   latestLoadRef.current = load;
 
   useEffect(() => {
@@ -777,51 +779,57 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
               </button>
               </div>
             </div>
-            {mode === "spa" && monitor && (monitor.acquisitions.length > 1 || monitor.ctfOutputs.length > 1
-              || monitor.coordinatesOutputs.length > 1 || monitor.classesOutputs.length > 1) ? (
+            {mode === "spa" && monitor && (monitor.acquisitions.length > 0 || monitor.ctfOutputs.length > 0) ? (
               <span aria-hidden="true" className="w-full border-t border-app-border" />
             ) : null}
+            {/* What the monitor follows, in the order of the processing; each list holds only what was made from
+                the choice before it, and a new choice there makes the ones after it be chosen again */}
             <div className="flex w-full min-w-0 flex-wrap items-end gap-3 empty:hidden">
               {mode === "spa" && monitor ? (
-                <AcquisitionSelect acquisitions={monitor.acquisitions} value={monitor.acquisitionSetId}
+                <AcquisitionSelect acquisitions={monitor.acquisitions} value={monitor.acquisitionSetId} minOptions={1}
                                    onChange={(setId) => {
                                      // The outputs of the other branch are not those of this one
                                      setCtfSetId(null);
                                      setCoordinatesSetId(null);
+                                     setParticlesSetId(null);
                                      setClassesSetId(null);
                                      setAcquisitionSetId(setId);
                                    }} />
               ) : null}
-              {mode === "spa" && monitor && monitor.ctfOutputs.length > 1 ? (
+              {mode === "spa" && monitor && monitor.ctfOutputs.length > 0 ? (
                 <FollowSelect heading="CTF" ariaLabel="CTF output to follow" value={ctfStage?.setId}
                               options={monitor.ctfOutputs.map(followOption)}
                               onChange={(setId) => {
-                                // The picking and the classes are chosen again among those of this CTF
                                 setCoordinatesSetId(null);
+                                setParticlesSetId(null);
                                 setClassesSetId(null);
                                 setCtfSetId(setId);
                               }} />
               ) : null}
-              {mode === "spa" && monitor && monitor.coordinatesOutputs.length > 1 ? (
+              {mode === "spa" && monitor && monitor.coordinatesOutputs.length > 0 ? (
                 <FollowSelect heading="Picking" ariaLabel="Picking to follow"
                               value={monitor.stages.find((stage) => stage.stage === "coordinates")?.setId}
                               options={monitor.coordinatesOutputs.map(followOption)}
                               onChange={(setId) => {
-                                // The classes are chosen again among those of this picking
+                                setParticlesSetId(null);
                                 setClassesSetId(null);
                                 setCoordinatesSetId(setId);
                               }} />
               ) : null}
-              {mode === "spa" && monitor && monitor.classesOutputs.length > 1 ? (
-                <FollowSelect heading="2D classes" ariaLabel="2D classes to follow" value={monitor.classes?.setId}
-                              options={monitor.classesOutputs.map(followOption)}
+              {mode === "spa" && monitor && (monitor.particlesOutputs?.length ?? 0) > 0 ? (
+                <FollowSelect heading="Particles" ariaLabel="Particles to follow"
+                              value={monitor.stages.find((stage) => stage.stage === "particles")?.setId}
+                              options={(monitor.particlesOutputs ?? []).map(followOption)}
                               onChange={(setId) => {
-                                // The classes asked for bring their own picking
-                                setCoordinatesSetId(null);
-                                setClassesSetId(setId);
+                                setClassesSetId(null);
+                                setParticlesSetId(setId);
                               }} />
               ) : null}
-
+              {mode === "spa" && monitor && monitor.classesOutputs.length > 0 ? (
+                <FollowSelect heading="2D classes" ariaLabel="2D classes to follow" value={monitor.classes?.setId}
+                              options={monitor.classesOutputs.map(followOption)}
+                              onChange={(setId) => setClassesSetId(setId)} />
+              ) : null}
 
               {embedded ? null : (
                 <Link className="ml-auto text-[15px] text-app-accent hover:underline" to={`/project/load/${encodeURIComponent(String(projectId))}`}>

@@ -1846,7 +1846,9 @@ export type StreamingMonitor = {
   ctfOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   /** The pickings the monitor could follow (it follows the one that goes furthest unless told). */
   coordinatesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
-  /** The 2D classifications of the project (the monitor follows the nearest to the picking unless told). */
+  /** The particles made from the followed picking, the nearest first (its extraction, then a screening…). */
+  particlesOutputs?: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
+  /** The 2D classifications of the followed particles (the monitor follows the nearest unless told). */
   classesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   thresholds: StreamingMonitorThresholds;
   exposures?: StreamingMonitorExposures | null;
@@ -1957,6 +1959,8 @@ export type StreamingMonitorQuery = {
   acquisitionSetId?: number | null;
   ctfSetId?: number | null;
   coordinatesSetId?: number | null;
+  /** The particles to follow among those made from the picking; its extraction by default. */
+  particlesSetId?: number | null;
   classesSetId?: number | null;
   afterSetId?: number | null;
   afterRowId?: number | null;

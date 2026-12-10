@@ -397,12 +397,14 @@ export function FollowSelect({ heading, ariaLabel, title, options, value, onChan
  * Which acquisition (an import) the monitor follows, when the project has several: two grids, a second
  * session on other movies. Shown only then; open ones are marked, as their imports still take files.
  */
-export function AcquisitionSelect({ acquisitions, value, onChange }: {
+export function AcquisitionSelect({ acquisitions, value, onChange, minOptions = 2 }: {
   acquisitions: StreamingMonitorAcquisition[];
   value: number | null;
   onChange: (setId: number) => void;
+  /** Shown from this many acquisitions: 1 to always say which one is followed. */
+  minOptions?: number;
 }) {
-  if (acquisitions.length < 2) return null;
+  if (acquisitions.length < minOptions) return null;
   return (
     <FollowSelect heading="Acquisition" ariaLabel="Acquisition to follow"
                   title="Each import of the project and what was made from it"
