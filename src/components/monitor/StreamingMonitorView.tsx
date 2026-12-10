@@ -1,9 +1,9 @@
 // The live monitor of a project's stream: its stages, the CTF and drift of each micrograph over time, and
 // the runs of micrographs past a threshold. The server sends only the points the page does not have yet.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import Plot from "react-plotly.js";
-import { Activity, RefreshCw, Settings2 } from "lucide-react";
+import { Activity, Filter, RefreshCw, Settings2 } from "lucide-react";
 
 import { useProjectService } from "@/ProjectServiceContext";
 import { useIsDark } from "@/context/ThemeContext";
@@ -11,6 +11,7 @@ import { APP_TOKENS } from "@/theme/tokens";
 import { ImagePreviewDialog, type ImagePreviewSource } from "@/components/analyze/image-preview-dialog";
 import type {
   Id,
+  MonitorWorkflowFilter,
   StreamingMonitor,
   StreamingMonitorPoint,
   StreamingMonitorThresholdName,
@@ -38,6 +39,9 @@ import {
   type SeriesState,
 } from "./streaming-monitor-data";
 import StreamingMonitorThresholdsDialog from "./StreamingMonitorThresholdsDialog";
+import WorkflowFiltersDialog from "./WorkflowFiltersDialog";
+import { filtersToUpdate } from "./workflow-filters";
+import WorkflowFilterHint from "./WorkflowFilterHint";
 import { AcquisitionSelect, FollowSelect, HelpHint, type FollowOption, PlotHeader, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
 import TomoMonitorView from "./TomoMonitorView";
 import { AlertsButton, AlertsPanel, useUnseenAlerts, type MonitorAlert } from "./MonitorAlertsPanel";
@@ -211,7 +215,10 @@ function MonitorPlot({
   onThresholdChange,
   savingThresholds = false,
   timeView, orderPositions, onTimeViewport,
+  filterHint,
 }: {
+  /** Under the sliders: a running filter of the workflow judges with other limits. */
+  filterHint?: (names: StreamingMonitorThresholdName[]) => ReactNode;
   timeView: ResolvedTimeRange;
   orderPositions: Map<number, number>;
   onTimeViewport: (viewport: ChartViewport | "reset") => void;
@@ -283,6 +290,7 @@ function MonitorPlot({
         + (onPick ? " Click one to see the micrograph." : "")} />
       <ThresholdSliders names={spec.limits} thresholds={shownThresholds} bounds={thresholds}
                         onChange={onThresholdChange} disabled={savingThresholds} />
+      {onThresholdChange ? filterHint?.(spec.limits) : null}
       {data.every((serie) => serie.y.length === 0) ? (
         <div className="flex items-center justify-center px-6 text-center text-[15px] text-app-muted" data-testid="empty-plot"
              style={plotBox(PLOT_HEIGHT)}>
@@ -348,8 +356,10 @@ const HISTOGRAMS: HistogramSpec[] = [
   },
 ];
 
-function MonitorHistogram({ spec, points, dark, thresholds, thresholdChanges, onThresholdChange, savingThresholds = false, filtered = false }: {
+function MonitorHistogram({ spec, points, dark, thresholds, thresholdChanges, onThresholdChange, savingThresholds = false, filtered = false,
+                            filterHint }: {
   spec: HistogramSpec; points: StreamingMonitorPoint[]; dark: boolean; filtered?: boolean;
+  filterHint?: (names: StreamingMonitorThresholdName[]) => ReactNode;
   thresholds: StreamingMonitorThresholds | null; thresholdChanges: ThresholdChanges;
   onThresholdChange?: (changes: ThresholdChanges) => void; savingThresholds?: boolean;
 }) {
@@ -395,6 +405,7 @@ function MonitorHistogram({ spec, points, dark, thresholds, thresholdChanges, on
         ? ` The last ${RECENT_MICROGRAPHS} micrographs are drawn over ${filtered ? "the selected range" : "the whole session"}.` : "")} />
       <ThresholdSliders names={spec.limits} thresholds={shownThresholds} bounds={thresholds}
                         onChange={onThresholdChange} disabled={savingThresholds} />
+      {onThresholdChange ? filterHint?.(spec.limits) : null}
       <Plot data={data} layout={layout} config={{ displaylogo: false, responsive: true }} useResizeHandler
             style={plotBox(HISTOGRAM_HEIGHT)} />
     </div>
@@ -405,7 +416,8 @@ function MonitorHistogram({ spec, points, dark, thresholds, thresholdChanges, on
 // A plot the user made of one value against another: one point per micrograph, each threshold of either value
 // as a line across the plot
 function CustomScatterPlot({ plot, points, thresholds, dark, onPick, thresholdChanges = {}, onThresholdChange,
-                             savingThresholds = false, filtered = false }: {
+                             savingThresholds = false, filtered = false, filterHint }: {
+  filterHint?: (names: StreamingMonitorThresholdName[]) => ReactNode;
   plot: CustomPlot;
   points: StreamingMonitorPoint[];
   thresholds: StreamingMonitorThresholds | null;
@@ -465,6 +477,7 @@ function CustomScatterPlot({ plot, points, thresholds, dark, onPick, thresholdCh
         + (onPick ? " Click one to see the micrograph." : "")} />
       <ThresholdSliders names={limits} thresholds={shownThresholds} bounds={thresholds}
                         onChange={onThresholdChange} disabled={savingThresholds} />
+      {onThresholdChange ? filterHint?.(limits) : null}
       {shown.length === 0 ? (
         <div className="flex items-center justify-center px-6 text-center text-[15px] text-app-muted" data-testid="empty-plot"
              style={plotBox(PLOT_HEIGHT)}>
@@ -536,6 +549,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   // The acquisition whose branch is followed: null lets the server choose (the open one that received
   // something last), so a new import is followed from its first movies
   const [acquisitionSetId, setAcquisitionSetId] = useState<number | null>(null);
+  const [micrographsSetId, setMicrographsSetId] = useState<number | null>(null);
   const [ctfSetId, setCtfSetId] = useState<number | null>(null);
   const [coordinatesSetId, setCoordinatesSetId] = useState<number | null>(null);
   const [classesSetId, setClassesSetId] = useState<number | null>(null);
@@ -547,6 +561,31 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   const thresholdValuesRef = useRef<StreamingMonitorThresholds | null>(null);
   const thresholdProjectRef = useRef(projectId);
   thresholdProjectRef.current = projectId;
+  // The filters of the workflow that can apply the thresholds, and their dialog
+  const [filters, setFilters] = useState<MonitorWorkflowFilter[] | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const loadFilters = useCallback(async () => {
+    if (!svc.fetchMonitorWorkflowFilters) return null;
+    try {
+      const found = await svc.fetchMonitorWorkflowFilters(projectId);
+      if (thresholdProjectRef.current !== projectId) return null;
+      setFilters(found);
+      return found;
+    } catch {
+      return null;
+    }
+  }, [svc, projectId]);
+  useEffect(() => {
+    setFilters(null);
+    void loadFilters();
+  }, [loadFilters]);
+  // A filter takes the limits sent on its next round: look again until it has
+  const filtersPending = Boolean(filters?.some((filter) => filter.pending));
+  useEffect(() => {
+    if (!filtersPending) return;
+    const timer = window.setInterval(() => void loadFilters(), 15000);
+    return () => window.clearInterval(timer);
+  }, [filtersPending, loadFilters]);
   const changeThresholds = useCallback((changed: ThresholdChanges) => {
     setThresholdChanges((previous) => ({ ...previous, ...changed }));
   }, []);
@@ -569,7 +608,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
     requestRevisionRef.current += 1;
   }, []);
   const requestRevisionRef = useRef(0);
-  const requestKey = JSON.stringify([projectId, acquisitionSetId, ctfSetId, coordinatesSetId, particlesSetId, classesSetId]);
+  const requestKey = JSON.stringify([projectId, acquisitionSetId, micrographsSetId, ctfSetId, coordinatesSetId, particlesSetId, classesSetId]);
   const requestKeyRef = useRef(requestKey);
   requestKeyRef.current = requestKey;
   const latestLoadRef = useRef<(fromScratch?: boolean) => Promise<void>>(async () => {});
@@ -592,6 +631,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
       do {
         answer = await svc.fetchStreamingMonitor(projectId, {
           acquisitionSetId,
+          micrographsSetId,
           ctfSetId,
           coordinatesSetId,
           particlesSetId,
@@ -628,7 +668,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
         void latestLoadRef.current(true);
       }
     }
-  }, [svc, projectId, acquisitionSetId, ctfSetId, coordinatesSetId, particlesSetId, classesSetId]);
+  }, [svc, projectId, acquisitionSetId, micrographsSetId, ctfSetId, coordinatesSetId, particlesSetId, classesSetId]);
   latestLoadRef.current = load;
 
   useEffect(() => {
@@ -844,6 +884,16 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   const isSeen = useCallback(() => (rootRef.current?.ownerDocument ?? document).visibilityState === "visible", []);
   const tabs = Boolean(monitor?.tomography && monitor.stages.length > 0);
   const mode = view ?? (monitor?.tomography && monitor.stages.length === 0 ? "tomo" : "spa");
+  const outdatedFilters = monitor && filters ? filtersToUpdate(filters, monitor.thresholds) : [];
+  const monitorThresholdsRef = useRef<StreamingMonitorThresholds | null>(null);
+  monitorThresholdsRef.current = monitor?.thresholds ?? null;
+  // Under a plot's sliders: the running filter that judges one of them with other limits, and a way to apply them
+  const canApplyToWorkflow = mode === "spa" && Boolean(svc.applyMonitorThresholdsToWorkflow);
+  const monitorThresholds = monitor?.thresholds ?? null;
+  const filterHint = useCallback((names: StreamingMonitorThresholdName[]) => canApplyToWorkflow ? (
+    <WorkflowFilterHint names={names} filters={filters} thresholds={monitorThresholds}
+                        onOpen={() => { void loadFilters(); setFiltersOpen(true); }} />
+  ) : null, [canApplyToWorkflow, filters, monitorThresholds, loadFilters]);
   // Without anything streaming the monitor is an overview of how the data came out: no rates, no backlogs
   const activeMonitor = mode === "tomo" ? tomo : monitor;
   const live = activeMonitor?.streaming ?? true;
@@ -933,6 +983,21 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                 <Settings2 className="h-4 w-4" />
                 Thresholds
               </button>
+              {mode === "spa" && monitor && svc.fetchMonitorWorkflowFilters ? (
+                <button type="button" aria-label="Workflow filters"
+                        title={outdatedFilters.length
+                          ? "The running filters of the workflow do not apply these thresholds yet"
+                          : "Which steps of the workflow reject by these thresholds"}
+                        className="relative flex items-center gap-1.5 rounded-lg border border-app-border px-2.5 py-1 text-[15px] text-app-text hover:bg-app-hover"
+                        onClick={() => { void loadFilters(); setFiltersOpen(true); }}>
+                  <Filter className="h-4 w-4" />
+                  Workflow filters
+                  {outdatedFilters.length ? (
+                    <span data-testid="filters-not-applied" aria-hidden="true"
+                          className="absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-amber-500 ring-2 ring-app-surface" />
+                  ) : null}
+                </button>
+              ) : null}
               </div>
             </div>
             {mode === "spa" && monitor && (monitor.acquisitions.length > 0 || monitor.ctfOutputs.length > 0) ? (
@@ -945,12 +1010,25 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                 <AcquisitionSelect acquisitions={monitor.acquisitions} value={monitor.acquisitionSetId} minOptions={1}
                                    onChange={(setId) => {
                                      // The outputs of the other branch are not those of this one
+                                     setMicrographsSetId(null);
                                      setCtfSetId(null);
                                      setCoordinatesSetId(null);
                                      setParticlesSetId(null);
                                      setClassesSetId(null);
                                      setAcquisitionSetId(setId);
                                    }} />
+              ) : null}
+              {mode === "spa" && monitor && (monitor.micrographsOutputs?.length ?? 0) > 0 ? (
+                <FollowSelect heading="Micrographs" ariaLabel="Micrographs to follow"
+                              value={monitor.stages.find((stage) => stage.stage === "micrographs")?.setId}
+                              options={(monitor.micrographsOutputs ?? []).map(followOption)}
+                              onChange={(setId) => {
+                                setCtfSetId(null);
+                                setCoordinatesSetId(null);
+                                setParticlesSetId(null);
+                                setClassesSetId(null);
+                                setMicrographsSetId(setId);
+                              }} />
               ) : null}
               {mode === "spa" && monitor && monitor.ctfOutputs.length > 0 ? (
                 <FollowSelect heading="CTF" ariaLabel="CTF output to follow" value={ctfStage?.setId}
@@ -1063,13 +1141,13 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                 ...(showDose ? [{ id: DOSE_PLOT.section, label: DOSE_PLOT.title, node: (
                   <MonitorPlot spec={DOSE_PLOT} points={shownDose} thresholds={thresholds} byOrder={!live} dark={dark}
                                timeView={timeView} orderPositions={orderPositions} onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
-                               thresholdChanges={thresholdChanges} onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                               thresholdChanges={thresholdChanges} onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} filterHint={filterHint} />
                 ) }] : []),
                 ...visiblePlots.map((spec) => ({ id: spec.section, label: spec.title, node: (
                   <MonitorPlot spec={spec} points={shownPoints} thresholds={thresholds} byOrder={!live}
                                timeView={timeView} orderPositions={orderPositions} onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
                                dark={dark} thresholdChanges={thresholdChanges}
-                               onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined}
+                               onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} filterHint={filterHint}
                                onPick={spec === PARTICLES_PLOT && pickedCoordinates ? openParticles : openMicrograph} />
                 ) })),
                 // The user's own plots, after the monitor's ones until moved
@@ -1078,17 +1156,17 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                     <CustomScatterPlot plot={plot} points={shownPoints} thresholds={thresholds} dark={dark}
                                        filtered={timeView.active} onPick={openMicrograph}
                                        thresholdChanges={thresholdChanges}
-                                       onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                                       onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} filterHint={filterHint} />
                   ) : plot.kind === "histogram" ? (
                     <MonitorHistogram spec={customHistogramSpec(plot)} points={shownPoints} filtered={timeView.active}
                                       dark={dark} thresholds={thresholds} thresholdChanges={thresholdChanges}
-                                      onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                                      onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} filterHint={filterHint} />
                   ) : (
                     <MonitorPlot spec={customTimeSpec(plot)} points={shownPoints} thresholds={thresholds} byOrder={!live}
                                  timeView={timeView} orderPositions={orderPositions}
                                  onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
                                  dark={dark} thresholdChanges={thresholdChanges}
-                                 onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined}
+                                 onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} filterHint={filterHint}
                                  onPick={openMicrograph} />
                   )
                 ) })),
@@ -1111,7 +1189,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
               {HISTOGRAMS.map((spec) => (
                 <MonitorHistogram key={spec.title} spec={spec} points={shownPoints} filtered={timeView.active} dark={dark}
                                   thresholds={thresholds} thresholdChanges={thresholdChanges}
-                                  onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                                  onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} filterHint={filterHint} />
               ))}
             </section>
           ) : null}
@@ -1143,6 +1221,16 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
       {/* In the window the monitor is in, also when it was moved to another one */}
       <ImagePreviewDialog image={preview} onClose={() => setPreview(null)}
                           container={rootRef.current?.ownerDocument.body ?? undefined} />
+      {filtersOpen && monitor && filters && svc.applyMonitorThresholdsToWorkflow ? (
+        <WorkflowFiltersDialog filters={filters} thresholds={monitor.thresholds}
+                               onApply={async () => {
+                                 const result = await svc.applyMonitorThresholdsToWorkflow!(projectId);
+                                 await loadFilters();
+                                 return result;
+                               }}
+                               onClose={() => setFiltersOpen(false)}
+                               container={rootRef.current?.ownerDocument.body ?? undefined} />
+      ) : null}
       {editing && monitor ? (
         <StreamingMonitorThresholdsDialog thresholds={{ ...(mode === "tomo" && tomo ? tomo.thresholds : monitor.thresholds), ...thresholdChanges }}
                                           names={mode === "tomo" ? TOMO_THRESHOLD_ORDER : THRESHOLD_ORDER}
@@ -1152,8 +1240,17 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                                             const current = mode === "tomo" && tomo ? tomo.thresholds : monitor.thresholds;
                                             const limitsChanged = Object.entries(changed).some(([name, value]) =>
                                               value !== current[name as StreamingMonitorThresholdName]);
-                                            if (limitsChanged || Object.keys(thresholdChanges).length) await saveThresholds(changed);
-                                            else setEditing(false);
+                                            if (limitsChanged || Object.keys(thresholdChanges).length) {
+                                              await saveThresholds(changed);
+                                              // Confirm before the running filters judge with them
+                                              if (mode === "spa") {
+                                                const found = await loadFilters();
+                                                if (found && monitorThresholdsRef.current
+                                                    && filtersToUpdate(found, monitorThresholdsRef.current).length) {
+                                                  setFiltersOpen(true);
+                                                }
+                                              }
+                                            } else setEditing(false);
                                             if (size !== undefined) setQualityWindow(mode, size);
                                           }}
                                           container={rootRef.current?.ownerDocument.body ?? undefined} />

@@ -78,6 +78,7 @@ import {
   TomoMonitorTilt,
   ObjectUrlResult as MonitorObjectUrlResult,
   StreamingMonitorThresholds,
+  MonitorWorkflowFilter,
   ProtocolLaunch,
   ProjectDiskUsage,
   BrowseOptions,
@@ -5349,6 +5350,7 @@ export async function fetchStreamingMonitor(projectId: Id, query: StreamingMonit
     acquisitionSetId: typeof raw?.acquisitionSetId === "number" ? raw.acquisitionSetId : null,
     stages: list(raw?.stages),
     flow: monitorFlow(raw?.flow),
+    micrographsOutputs: list(raw?.micrographsOutputs),
     ctfOutputs: list(raw?.ctfOutputs),
     coordinatesOutputs: list(raw?.coordinatesOutputs),
     particlesOutputs: list(raw?.particlesOutputs),
@@ -5465,6 +5467,24 @@ export async function saveStreamingMonitorThresholds(
   if (!res.ok) throw await toApiError(res, "The monitor thresholds could not be saved");
   const raw = await safeJson<any>(res);
   return raw?.thresholds ?? {};
+}
+
+export async function fetchMonitorWorkflowFilters(projectId: Id): Promise<MonitorWorkflowFilter[]> {
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/monitor/filters`, { method: "GET" },
+  );
+  if (!res.ok) throw await toApiError(res, "The filters of the workflow could not be read");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.filters) ? raw.filters : [];
+}
+
+export async function applyMonitorThresholdsToWorkflow(projectId: Id): Promise<MonitorWorkflowFilter[]> {
+  const res = await fetchWithAuth(
+    `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/monitor/filters/apply`, { method: "POST" },
+  );
+  if (!res.ok) throw await toApiError(res, "The thresholds could not be applied to the workflow");
+  const raw = await safeJson<any>(res);
+  return Array.isArray(raw?.filters) ? raw.filters : [];
 }
 
 export async function fetchProjectOverview(projectId: Id): Promise<ProjectOverview> {

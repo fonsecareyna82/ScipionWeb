@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import StreamingMonitorView from "@/components/monitor/StreamingMonitorView";
 import { POLL_STORAGE_KEY } from "@/components/monitor/streaming-monitor-data";
 import { plotlyTime } from "@/components/monitor/monitor-time-range";
-import type { StreamingMonitor, StreamingMonitorPoint, StreamingMonitorThresholds } from "@/services/ProjectService";
+import type { MonitorWorkflowFilter, StreamingMonitor, StreamingMonitorPoint, StreamingMonitorThresholds } from "@/services/ProjectService";
 import { createProjectServiceMock, renderWithProviders } from "@/components/tests/test-utils";
 
 /** Opens one of the monitor's "to follow" lists and picks the option whose text has `text`. */
@@ -170,7 +170,7 @@ describe("StreamingMonitorView", () => {
     expect(screen.getByRole("img", { name: /Each card is a step of the processing chain/ })).toBeInTheDocument();
     expect(within(panel).getByRole("img", { name: /Each line is a run of consecutive items/ })).toBeInTheDocument();
     expect(screen.getAllByRole("img", { name: /Each point is a micrograph/ })).toHaveLength(4);
-    expect(fetchStreamingMonitor).toHaveBeenCalledWith(7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
+    expect(fetchStreamingMonitor).toHaveBeenCalledWith(7, { acquisitionSetId: null, micrographsSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
   });
 
   it("customizes multiple sections without closing the picker or changing thresholds", async () => {
@@ -531,6 +531,11 @@ describe("StreamingMonitorView", () => {
 
   it("chooses again what comes below when something above changes, to stay in one branch", async () => {
     const several = answer([point(1)]);
+    several.micrographsOutputs = [
+      { setId: 20, protocolId: "2", label: "motioncorr", outputName: "outputMicrographsDoseWeighted" },
+      { setId: 25, protocolId: "9", label: "max shift", outputName: "outputMicrographs" },
+      { setId: 26, protocolId: "9", label: "max shift", outputName: "outputMicrographsDiscarded" },
+    ];
     several.ctfOutputs = [
       { setId: 30, protocolId: "3", label: "ctffind", outputName: "outputCTF" },
       { setId: 31, protocolId: "13", label: "gctf", outputName: "outputCTF" },
@@ -553,7 +558,7 @@ describe("StreamingMonitorView", () => {
     await screen.findByRole("combobox", { name: "CTF output to follow" });
     // In the order of the processing
     expect(screen.getAllByRole("combobox", { name: /to follow$/ }).map((box) => box.getAttribute("aria-label"))).toEqual([
-      "CTF output to follow", "Picking to follow", "Particles to follow", "2D classes to follow"]);
+      "Micrographs to follow", "CTF output to follow", "Picking to follow", "Particles to follow", "2D classes to follow"]);
 
     await chooseFollowed("2D classes to follow", "alignPCA-2D (2)");
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
@@ -567,6 +572,10 @@ describe("StreamingMonitorView", () => {
     await chooseFollowed("CTF output to follow", "gctf");
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
       ctfSetId: 31, coordinatesSetId: null, particlesSetId: null, classesSetId: null })));
+    // What a filter kept: the CTF and everything after it are chosen again among what was made from them
+    await chooseFollowed("Micrographs to follow", "outputMicrographsDiscarded");
+    await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({
+      micrographsSetId: 26, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null })));
   });
 
   it("says what it follows even when there is a single choice", async () => {
@@ -656,7 +665,7 @@ describe("StreamingMonitorView", () => {
     });
 
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenCalledTimes(2));
-    expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 2, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
+    expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, { acquisitionSetId: null, micrographsSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 2, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Resolution" })[0]).toHaveAttribute("data-points", "3"));
   });
 
@@ -698,7 +707,7 @@ describe("StreamingMonitorView", () => {
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
 
     await waitFor(() => expect(screen.getAllByRole("button", { name: "Resolution" })[0]).toHaveAttribute("data-points", "2"));
-    expect(fetchStreamingMonitor).toHaveBeenNthCalledWith(2, 7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 1, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
+    expect(fetchStreamingMonitor).toHaveBeenNthCalledWith(2, 7, { acquisitionSetId: null, micrographsSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: 30, afterRowId: 1, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 });
   });
 
   it("tints the cards of each phase of the stream with one quiet hue", async () => {
@@ -1106,7 +1115,178 @@ describe("StreamingMonitorView", () => {
       maxTotalDrift: 45, minParticles: null, maxDoseDifference: 5,
     }));
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(
-      7, { acquisitionSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 }));
+      7, { acquisitionSetId: null, micrographsSetId: null, ctfSetId: null, coordinatesSetId: null, particlesSetId: null, classesSetId: null, afterSetId: null, afterRowId: null, afterPickSetId: null, afterPickRowId: null, afterDoseKey: null, afterDoseRowId: null, qualityWindowSize: 100 }));
+  });
+
+  describe("the filters of the workflow", () => {
+    const ctfFilter = (extra: Partial<MonitorWorkflowFilter> = {}): MonitorWorkflowFilter => ({
+      protocolId: "12", label: "CTF consensus", className: "XmippProtCTFConsensus", kind: "ctf", status: "running",
+      running: true, thresholds: ["minDefocus", "maxDefocus", "maxAstigmatism", "maxResolution"],
+      limits: { minDefocus: 1000, maxDefocus: 40000, maxAstigmatism: 1000, maxResolution: null },
+      otherCriteria: ["astigmatism above 10% of the defocus"], pending: false, appliedAt: null, history: [],
+      takesLimits: true, ...extra,
+    });
+
+    it("asks before the running filters reject by the thresholds saved, and applies them from now on", async () => {
+      let thresholds = { ...THRESHOLDS };
+      const fetchStreamingMonitor = vi.fn().mockImplementation(async () => ({ ...answer([point(1)]), thresholds }));
+      const saveStreamingMonitorThresholds = vi.fn().mockImplementation(async (_id, sent) => {
+        thresholds = { ...thresholds, ...sent };
+        return thresholds;
+      });
+      let filters = [ctfFilter()];
+      const fetchMonitorWorkflowFilters = vi.fn().mockImplementation(async () => filters);
+      const applyMonitorThresholdsToWorkflow = vi.fn().mockImplementation(async () => {
+        filters = [ctfFilter({ pending: true, limits: { ...filters[0].limits, maxResolution: 6 } })];
+        return [{ ...filters[0], result: "sent" }];
+      });
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({ fetchStreamingMonitor, saveStreamingMonitorThresholds,
+          fetchMonitorWorkflowFilters, applyMonitorThresholdsToWorkflow }),
+      });
+      await screen.findAllByText("ctffind");
+      // The filter applies the thresholds the monitor has
+      expect(screen.getByRole("button", { name: "Workflow filters" })).toBeInTheDocument();
+      expect(screen.queryByTestId("filters-not-applied")).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Thresholds" }));
+      fireEvent.change(screen.getByLabelText("CTF resolution worse than"), { target: { value: "6" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      const dialog = await screen.findByRole("dialog", { name: "Apply the thresholds to the workflow" });
+      const filter = within(dialog).getByTestId("workflow-filter");
+      const row = within(filter).getByText("CTF resolution worse than").closest("tr")!;
+      expect(row).toHaveTextContent("no limit");
+      expect(row).toHaveTextContent("6 Å");
+      expect(within(filter).getByText(/astigmatism above 10% of the defocus/)).toBeInTheDocument();
+      // No filter rejects by these
+      expect(within(dialog).getByText(/only raise alerts: .*Frame shift above/)).toBeInTheDocument();
+      expect(applyMonitorThresholdsToWorkflow).not.toHaveBeenCalled();
+
+      fireEvent.click(within(dialog).getByRole("button", { name: "Apply from now on" }));
+      expect(await within(dialog).findByRole("status")).toHaveTextContent("Sent to CTF consensus");
+      expect(applyMonitorThresholdsToWorkflow).toHaveBeenCalledWith(7);
+      expect(within(dialog).getByText("Waiting for it to take the last change")).toBeInTheDocument();
+    });
+
+    it("tells under a plot's sliders that a running filter judges with other limits, and asks before applying them", async () => {
+      let thresholds = { ...THRESHOLDS };
+      const fetchStreamingMonitor = vi.fn().mockImplementation(async () => ({ ...answer([point(1)]), thresholds }));
+      const saveStreamingMonitorThresholds = vi.fn().mockImplementation(async (_id, sent) => {
+        thresholds = { ...thresholds, ...sent };
+        return thresholds;
+      });
+      const applyMonitorThresholdsToWorkflow = vi.fn().mockResolvedValue([{ ...ctfFilter(), result: "sent" }]);
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({ fetchStreamingMonitor, saveStreamingMonitorThresholds,
+          fetchMonitorWorkflowFilters: vi.fn().mockResolvedValue([ctfFilter()]), applyMonitorThresholdsToWorkflow }),
+      });
+      const slider = await screen.findByRole("slider", { name: "Astigmatism above slider" });
+      const plot = slider.closest('[data-testid="monitor-plot"]') as HTMLElement;
+      // The filter judges with what the monitor has: nothing to tell
+      expect(within(plot).queryByRole("status", { name: "Workflow filter with other limits" })).not.toBeInTheDocument();
+
+      fireEvent.change(slider, { target: { value: "800" } });
+      const hint = await within(plot).findByRole("status", { name: "Workflow filter with other limits" });
+      expect(hint).toHaveTextContent("“CTF consensus” judges with astigmatism above 1000 Å; the monitor now says 800 Å.");
+      // Only the plots with that threshold tell it
+      const drift = screen.getByRole("slider", { name: "Frame shift above slider" }).closest('[data-testid="monitor-plot"]') as HTMLElement;
+      expect(within(drift).queryByRole("status", { name: "Workflow filter with other limits" })).not.toBeInTheDocument();
+      expect(applyMonitorThresholdsToWorkflow).not.toHaveBeenCalled();
+      // Moving a slider never opens the confirmation by itself
+      expect(screen.queryByRole("dialog", { name: "Apply the thresholds to the workflow" })).not.toBeInTheDocument();
+
+      fireEvent.click(within(hint).getByRole("button", { name: "Apply to the workflow" }));
+      const dialog = await screen.findByRole("dialog", { name: "Apply the thresholds to the workflow" });
+      const row = within(dialog).getByText("Astigmatism above").closest("tr")!;
+      expect(row).toHaveTextContent("1000 Å");
+      expect(row).toHaveTextContent("800 Å");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Apply from now on" }));
+      await waitFor(() => expect(applyMonitorThresholdsToWorkflow).toHaveBeenCalledWith(7));
+    });
+
+    it("tells nothing under the sliders for filters that are not running or take limits only when continued", async () => {
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue({ ...answer([point(1)]), thresholds: { ...THRESHOLDS, maxAstigmatism: 800 } }),
+          fetchMonitorWorkflowFilters: vi.fn().mockResolvedValue([
+            ctfFilter({ protocolId: "3", running: false, status: "finished" }), ctfFilter({ takesLimits: false })]),
+          saveStreamingMonitorThresholds: vi.fn(),
+          applyMonitorThresholdsToWorkflow: vi.fn(),
+        }),
+      });
+      await screen.findByRole("slider", { name: "Astigmatism above slider" });
+      await screen.findByTestId("filters-not-applied");
+      expect(screen.queryByRole("status", { name: "Workflow filter with other limits" })).not.toBeInTheDocument();
+    });
+
+    it("marks the button while the running filters do not apply the thresholds, and lets the user leave it", async () => {
+      const applyMonitorThresholdsToWorkflow = vi.fn();
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue({ ...answer([point(1)]), thresholds: { ...THRESHOLDS, maxResolution: 5 } }),
+          fetchMonitorWorkflowFilters: vi.fn().mockResolvedValue([ctfFilter(), ctfFilter({ protocolId: "3", label: "Old consensus",
+            running: false, status: "finished" })]),
+          applyMonitorThresholdsToWorkflow,
+        }),
+      });
+      expect(await screen.findByTestId("filters-not-applied")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Workflow filters" }));
+      const dialog = await screen.findByRole("dialog", { name: "Apply the thresholds to the workflow" });
+      expect(within(dialog).getAllByTestId("workflow-filter")).toHaveLength(1);
+      expect(within(dialog).getByText(/Old consensus is not running/)).toBeInTheDocument();
+      expect(within(dialog).queryByText(/it takes them when it is continued/)).not.toBeInTheDocument();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Not now" }));
+      expect(screen.queryByRole("dialog", { name: "Apply the thresholds to the workflow" })).not.toBeInTheDocument();
+      expect(applyMonitorThresholdsToWorkflow).not.toHaveBeenCalled();
+    });
+
+    it("tells that a filter started with older code takes the thresholds only when it is continued", async () => {
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue({ ...answer([point(1)]), thresholds: { ...THRESHOLDS, maxResolution: 5 } }),
+          fetchMonitorWorkflowFilters: vi.fn().mockResolvedValue([ctfFilter({ takesLimits: false, pending: true })]),
+          applyMonitorThresholdsToWorkflow: vi.fn(),
+        }),
+      });
+      await screen.findAllByText("ctffind");
+      fireEvent.click(screen.getByRole("button", { name: "Workflow filters" }));
+      const dialog = await screen.findByRole("dialog", { name: "Apply the thresholds to the workflow" });
+      expect(within(dialog).getByText(/it takes them when it is continued/)).toBeInTheDocument();
+      expect(within(dialog).queryByText("Waiting for it to take the last change")).not.toBeInTheDocument();
+    });
+
+    it("says when the workflow has no step that rejects by the thresholds, and shows the changes made", async () => {
+      const { unmount } = renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1)])),
+          fetchMonitorWorkflowFilters: vi.fn().mockResolvedValue([]),
+          applyMonitorThresholdsToWorkflow: vi.fn(),
+        }),
+      });
+      await screen.findAllByText("ctffind");
+      fireEvent.click(screen.getByRole("button", { name: "Workflow filters" }));
+      const empty = await screen.findByRole("dialog", { name: "Apply the thresholds to the workflow" });
+      expect(within(empty).getByText(/no step that rejects micrographs/)).toBeInTheDocument();
+      expect(within(empty).queryByRole("button", { name: "Apply from now on" })).not.toBeInTheDocument();
+      unmount();
+
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1)])),
+          fetchMonitorWorkflowFilters: vi.fn().mockResolvedValue([ctfFilter({ appliedAt: "2026-12-10T17:00:00", history: [{
+            version: 1, limits: { minDefocus: 1000, maxDefocus: 40000, maxAstigmatism: 1000, maxResolution: null },
+            before: { minDefocus: 1000, maxDefocus: 40000, maxAstigmatism: 1000, maxResolution: 17 },
+            requestedBy: "Ana Pérez", requestedAt: "2026-12-10T16:59:00" }] })]),
+          applyMonitorThresholdsToWorkflow: vi.fn(),
+        }),
+      });
+      await screen.findAllByText("ctffind");
+      fireEvent.click(screen.getByRole("button", { name: "Workflow filters" }));
+      const changes = await screen.findByRole("list", { name: "Changes made from the monitor" });
+      expect(changes).toHaveTextContent("Ana Pérez");
+      expect(changes).toHaveTextContent("CTF resolution worse than 17 Å → no limit");
+    });
   });
 
   it("refuses a threshold that is not a positive number", async () => {

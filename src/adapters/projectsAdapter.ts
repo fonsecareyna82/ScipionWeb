@@ -129,6 +129,8 @@ const defaultService: ProjectService = {
     api.fetchStreamingMonitor(toId(projectId), query),
   saveStreamingMonitorThresholds: (projectId: Id, thresholds: Partial<StreamingMonitorThresholds>) =>
     api.saveStreamingMonitorThresholds(toId(projectId), thresholds),
+  fetchMonitorWorkflowFilters: (projectId: Id) => api.fetchMonitorWorkflowFilters(toId(projectId)),
+  applyMonitorThresholdsToWorkflow: (projectId: Id) => api.applyMonitorThresholdsToWorkflow(toId(projectId)),
   fetchTomoMonitor: (projectId: Id, query?: TomoMonitorQuery) => api.fetchTomoMonitor(toId(projectId), query),
   fetchTomoMonitorTiltSeries: (projectId: Id, tsId: string, query?: { tsSetId?: number | null }) =>
     api.fetchTomoMonitorTiltSeries(toId(projectId), tsId, query),

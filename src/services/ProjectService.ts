@@ -1739,6 +1739,40 @@ export type StreamingMonitorThresholdName =
 /** Thresholds in A (minParticles: coordinates per micrograph); null raises no alert. */
 export type StreamingMonitorThresholds = Record<StreamingMonitorThresholdName, number | null>;
 
+/** One change of the limits a filter of the workflow judges with, asked for from the monitor. */
+export type MonitorFilterChange = {
+  version: number;
+  limits: Partial<StreamingMonitorThresholds>;
+  before: Partial<StreamingMonitorThresholds>;
+  requestedBy: string;
+  requestedAt: string;
+};
+
+/** A filter of the workflow that can apply some of the monitor's thresholds to what goes on to the next step. */
+export type MonitorWorkflowFilter = {
+  protocolId: string;
+  label: string;
+  className: string;
+  kind: "ctf" | "drift";
+  status: string;
+  /** Only a running filter judges what comes; the others are changed in their own form. */
+  running: boolean;
+  /** It takes new limits while it runs; one started before it could takes them when it is continued. */
+  takesLimits?: boolean;
+  thresholds: StreamingMonitorThresholdName[];
+  /** What it judges with now (or will, once it takes the limits sent); null: it does not judge by it. */
+  limits: Partial<StreamingMonitorThresholds>;
+  /** What else it rejects by, which the monitor does not change. */
+  otherCriteria: string[];
+  /** Limits sent that it has not taken yet. */
+  pending: boolean;
+  appliedAt: string | null;
+  /** Newest first. */
+  history: MonitorFilterChange[];
+  /** After applying: sent, unchanged or notRunning. */
+  result?: "sent" | "unchanged" | "notRunning";
+};
+
 /** The CTF of one micrograph and the drift of its movie. Values in A. */
 export type StreamingMonitorPoint = {
   /** The CTF id, which is also its micrograph's. */
@@ -1843,6 +1877,9 @@ export type StreamingMonitor = {
   acquisitionSetId: number | null;
   stages: StreamingMonitorStage[];
   flow: StreamingMonitorFlow | null;
+  /** The micrographs of the branch: the aligner's and what each filter kept or left out. */
+  micrographsOutputs?: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
+  /** The CTFs made from the followed micrographs when chosen; else every one of the branch. */
   ctfOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
   /** The pickings the monitor could follow (it follows the one that goes furthest unless told). */
   coordinatesOutputs: Array<{ setId: number; protocolId: string; label: string; outputName: string; status?: string }>;
@@ -1970,6 +2007,8 @@ export type StreamingMonitorQuery = {
   qualityWindowSize?: number;
   /** The acquisition whose branch to follow; by default the open one that received something last. */
   acquisitionSetId?: number | null;
+  /** The micrographs to follow (the aligner's, or what a filter kept); those the CTF read by default. */
+  micrographsSetId?: number | null;
   ctfSetId?: number | null;
   coordinatesSetId?: number | null;
   /** The particles to follow among those made from the picking; its extraction by default. */
@@ -2337,6 +2376,10 @@ export interface ProjectService<
     projectId: Id,
     thresholds: Partial<StreamingMonitorThresholds>,
   ): Promise<StreamingMonitorThresholds>;
+  /** The filters of the workflow that can apply the monitor's thresholds. */
+  fetchMonitorWorkflowFilters?(projectId: Id): Promise<MonitorWorkflowFilter[]>;
+  /** The running filters judge what comes from now on with the project's thresholds. */
+  applyMonitorThresholdsToWorkflow?(projectId: Id): Promise<MonitorWorkflowFilter[]>;
   fetchProtocolLaunches?(projectId: Id, protocolId: Id): Promise<ProtocolLaunch[]>;
   fetchProjectDiskUsage?(projectId: Id, opts?: { refresh?: boolean }): Promise<ProjectDiskUsage>;
   /** Runs of the user's projects that ended since the previous call (none on a first call). */
