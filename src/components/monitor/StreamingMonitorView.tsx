@@ -52,6 +52,8 @@ import { movieQualitySummary, spaQualitySummary } from "./quality-summary-data";
 import CustomizeMonitorView from "./CustomizeMonitorView";
 import { MONITOR_SECTIONS, useMonitorViewPreferences, type MonitorSection } from "./monitor-view-preferences";
 import { useCardOrder } from "./monitor-card-order";
+import { type CustomPlot, type Metric, customPlotHelp, customPlotLimits, customPlotTitle, metricOf, useCustomPlots } from "./custom-plots";
+import CustomPlotDialog from "./CustomPlotDialog";
 import SortableCards from "./SortableCards";
 import ThresholdSliders, { previewAlerts, type ThresholdChanges } from "./ThresholdSliders";
 import { scatterTraceType } from "../../utils/plot-trace-type";
@@ -66,8 +68,8 @@ function followOption(output: { setId: number; protocolId: string; label: string
 const PLOT_HEIGHT = 260;
 const HISTOGRAM_HEIGHT = 240;
 
-type PlotSpec = {
-  section: MonitorSection;
+/** What a plot over time draws. */
+type ChartSpec = {
   title: string;
   unit: string;
   /** What each point is: a micrograph, or a movie for the dose. */
@@ -84,6 +86,9 @@ type PlotSpec = {
   /** Why there is nothing to draw, when no point has a value. */
   empty: string;
 };
+
+/** A plot of the monitor: a section that can be shown or hidden. */
+type PlotSpec = ChartSpec & { section: MonitorSection };
 
 const PIPELINE_HELP =
   "Each card is a step of the processing chain. The big number is how many items it has; the green dot "
@@ -184,6 +189,17 @@ const CLASSES_HELP =
   + "The classifier works in rounds, so they change when a round ends. Faded classes are disabled. Click one "
   + "to see it bigger.";
 
+// The values of a point its thresholds are checked against, to colour it while a threshold is being moved
+function alertValues(point: StreamingMonitorPoint): Partial<Record<StreamingMonitorThresholdName, number | undefined>> {
+  return {
+    minDefocus: point.defocusV == null ? undefined : Math.min(point.defocusV, point.defocusU || point.defocusV),
+    maxDefocus: point.defocusU == null ? undefined : Math.max(point.defocusU, point.defocusV || point.defocusU),
+    maxAstigmatism: point.astigmatism == null ? undefined : Math.abs(point.astigmatism),
+    maxResolution: point.resolution, maxTotalDrift: point.totalDrift, maxFrameShift: point.maxFrameShift,
+    minParticles: point.particles, maxDoseDifference: point.doseDifference == null ? undefined : Math.abs(point.doseDifference),
+  };
+}
+
 function MonitorPlot({
   spec,
   points,
@@ -202,7 +218,7 @@ function MonitorPlot({
   thresholdChanges?: ThresholdChanges;
   onThresholdChange?: (changes: ThresholdChanges) => void;
   savingThresholds?: boolean;
-  spec: PlotSpec;
+  spec: ChartSpec;
   points: StreamingMonitorPoint[];
   thresholds: StreamingMonitorThresholds | null;
   dark: boolean;
@@ -212,7 +228,7 @@ function MonitorPlot({
 }) {
   const tokens = APP_TOKENS[dark ? "dark" : "light"];
   const shownThresholds = thresholds ? { ...thresholds, ...thresholdChanges } : null;
-  const colours = [tokens.accent, tokens.success];
+  const colours = [tokens.accent, tokens.success, tokens.warning];
   const order = orderPositions;
   const usable = points.filter((point) => !point.failed && (byOrder || recordedTime(point.time) !== null));
   const data = spec.series.map((serie, index) => {
@@ -227,13 +243,8 @@ function MonitorPlot({
       hovertemplate: `%{customdata[1]}<br>%{y:.1f} ${spec.unit}<extra>${serie.name}</extra>`,
       marker: {
         size: 6,
-        color: shown.map((point) => (previewAlerts(point.failed ? [] : point.alerts, thresholdChanges, {
-          minDefocus: point.defocusV == null ? undefined : Math.min(point.defocusV, point.defocusU || point.defocusV),
-          maxDefocus: point.defocusU == null ? undefined : Math.max(point.defocusU, point.defocusV || point.defocusU),
-          maxAstigmatism: point.astigmatism == null ? undefined : Math.abs(point.astigmatism),
-          maxResolution: point.resolution, maxTotalDrift: point.totalDrift, maxFrameShift: point.maxFrameShift,
-          minParticles: point.particles, maxDoseDifference: point.doseDifference == null ? undefined : Math.abs(point.doseDifference),
-        }).some((alert) => spec.alerts.includes(alert))
+        color: shown.map((point) => (previewAlerts(point.failed ? [] : point.alerts, thresholdChanges, alertValues(point))
+          .some((alert) => spec.alerts.includes(alert))
           ? tokens.danger : colours[index % colours.length])),
       },
     };
@@ -305,7 +316,8 @@ type HistogramSpec = {
   thresholdScale?: number;
   title: string;
   unit: string;
-  binSize: number;
+  /** None: the bins are chosen from the values. */
+  binSize?: number;
   value: (point: StreamingMonitorPoint) => number | undefined;
   help: string;
 };
@@ -349,7 +361,7 @@ function MonitorHistogram({ spec, points, dark, thresholds, thresholdChanges, on
     .filter((value): value is number => value !== undefined && Number.isFinite(value));
   const all = values(points);
   const recent = points.length >= RECENT_FROM ? values(points.slice(-RECENT_MICROGRAPHS)) : [];
-  const bins = { size: spec.binSize };
+  const bins = spec.binSize ? { size: spec.binSize } : undefined;
   const data: any[] = [{
     type: "histogram", name: filtered ? "Selected micrographs" : "All micrographs", x: all, xbins: bins, marker: { color: tokens.accent },
     hovertemplate: `%{x} ${spec.unit}: %{y}<extra>All</extra>`,
@@ -390,6 +402,115 @@ function MonitorHistogram({ spec, points, dark, thresholds, thresholdChanges, on
 }
 
 
+// A plot the user made of one value against another: one point per micrograph, each threshold of either value
+// as a line across the plot
+function CustomScatterPlot({ plot, points, thresholds, dark, onPick, thresholdChanges = {}, onThresholdChange,
+                             savingThresholds = false, filtered = false }: {
+  plot: CustomPlot;
+  points: StreamingMonitorPoint[];
+  thresholds: StreamingMonitorThresholds | null;
+  dark: boolean;
+  onPick?: (pointId: number) => void;
+  thresholdChanges?: ThresholdChanges;
+  onThresholdChange?: (changes: ThresholdChanges) => void;
+  savingThresholds?: boolean;
+  filtered?: boolean;
+}) {
+  const tokens = APP_TOKENS[dark ? "dark" : "light"];
+  const shownThresholds = thresholds ? { ...thresholds, ...thresholdChanges } : null;
+  const [horizontal, vertical] = plot.metrics.map(metricOf);
+  const limits = customPlotLimits(plot);
+  const title = customPlotTitle(plot);
+  const axisTitle = (metric: Metric) => (metric.unit ? `${metric.label} (${metric.unit})` : metric.label);
+  const shown = points.filter((point) => !point.failed && horizontal.value(point) !== undefined
+    && vertical.value(point) !== undefined);
+  const data = [{
+    type: scatterTraceType(shown.length),
+    mode: "markers",
+    name: title,
+    x: shown.map((point) => horizontal.value(point)),
+    y: shown.map((point) => vertical.value(point)),
+    customdata: shown.map((point) => [point.id, point.micrographName ?? `Micrograph ${point.id}`]),
+    hovertemplate: `%{customdata[1]}<br>${horizontal.label}: %{x:.2f} ${horizontal.unit}`
+      + `<br>${vertical.label}: %{y:.2f} ${vertical.unit}<extra></extra>`,
+    marker: {
+      size: 6,
+      color: shown.map((point) => (previewAlerts(point.alerts, thresholdChanges, alertValues(point))
+        .some((alert) => limits.includes(alert)) ? tokens.danger : tokens.accent)),
+    },
+  }];
+  const line = { color: tokens.danger, width: 1, dash: "dash" };
+  const thresholdLines = (metric: Metric) => metric.limits
+    .map((name) => shownThresholds?.[name])
+    .filter((value): value is number => value !== null && value !== undefined);
+  const shapes = [
+    ...thresholdLines(horizontal).map((value) => ({ type: "line", yref: "paper", y0: 0, y1: 1, x0: value, x1: value, line })),
+    ...thresholdLines(vertical).map((value) => ({ type: "line", xref: "paper", x0: 0, x1: 1, y0: value, y1: value, line })),
+  ];
+  const layout = {
+    ...plotFrame(PLOT_HEIGHT, false, false),
+    uirevision: plot.id,
+    paper_bgcolor: tokens.surface,
+    plot_bgcolor: tokens.surface,
+    font: { color: tokens.textMuted, size: 13 },
+    hovermode: "closest",
+    showlegend: false,
+    xaxis: { title: { text: axisTitle(horizontal) }, gridcolor: tokens.border, zeroline: false },
+    yaxis: { title: { text: axisTitle(vertical) }, gridcolor: tokens.border, zeroline: false },
+    shapes,
+  };
+  return (
+    <div className="relative min-w-0 overflow-hidden rounded-xl border border-app-border bg-app-surface p-2" data-testid="custom-scatter-plot">
+      <PlotHeader title={title} help={`${customPlotHelp(plot)} Red points go past a threshold (the dashed lines).`
+        + (onPick ? " Click one to see the micrograph." : "")} />
+      <ThresholdSliders names={limits} thresholds={shownThresholds} bounds={thresholds}
+                        onChange={onThresholdChange} disabled={savingThresholds} />
+      {shown.length === 0 ? (
+        <div className="flex items-center justify-center px-6 text-center text-[15px] text-app-muted" data-testid="empty-plot"
+             style={plotBox(PLOT_HEIGHT)}>
+          {filtered ? "No measurements in the selected range." : "No micrograph has both values yet."}
+        </div>
+      ) : (
+        <Plot data={data} layout={layout} config={{ displaylogo: false, responsive: true }} useResizeHandler
+              style={plotBox(PLOT_HEIGHT)}
+              onClick={(event: any) => {
+                const button = event?.event?.button;
+                if (button != null && button !== 0) return;
+                const pointId = event?.points?.[0]?.customdata?.[0];
+                if (pointId != null) onPick?.(Number(pointId));
+              }} />
+      )}
+    </div>
+  );
+}
+
+// A plot the user made over the session: drawn as the monitor's own plots
+function customTimeSpec(plot: CustomPlot): ChartSpec {
+  const metrics = plot.metrics.map(metricOf);
+  const limits = customPlotLimits(plot);
+  return {
+    title: customPlotTitle(plot),
+    unit: metrics[0].unit,
+    series: metrics.map((metric) => ({ name: metric.label, value: metric.value })),
+    limits,
+    alerts: limits,
+    help: customPlotHelp(plot),
+    empty: "No micrograph has these values yet.",
+  };
+}
+
+function customHistogramSpec(plot: CustomPlot): HistogramSpec {
+  const metric = metricOf(plot.metrics[0]);
+  return {
+    title: customPlotTitle(plot),
+    limits: metric.limits,
+    unit: metric.unit,
+    value: metric.value,
+    help: customPlotHelp(plot),
+  };
+}
+
+
 /** ``embedded``: inside a window over the project (no way back to it is needed). */
 export default function StreamingMonitorView({ projectId, embedded = false }: { projectId: Id; embedded?: boolean }) {
   const svc = useProjectService();
@@ -400,6 +521,9 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   qualityWindowSizeRef.current = qualityWindows.spa;
   const { preferences, setVisible, restore } = useMonitorViewPreferences();
   const cardOrder = useCardOrder();
+  const customPlots = useCustomPlots();
+  // The form of a plot the user makes: open with the plot edited, or none for a new one
+  const [plotForm, setPlotForm] = useState<{ plot?: CustomPlot } | null>(null);
   const [monitor, setMonitor] = useState<StreamingMonitor | null>(null);
   const [series, setSeries] = useState<SeriesState>(EMPTY_SERIES);
   const [picking, setPicking] = useState<PickingState>(EMPTY_PICKING);
@@ -543,6 +667,8 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
   const plots = [...(seriesKind === "ctf" ? PLOTS : PLOTS.filter((spec) => spec.title === "Drift")),
                  ...(hasPicking ? [PARTICLES_PLOT] : [])];
   const visiblePlots = plots.filter((spec) => preferences.spa[spec.section] !== false);
+  // The user's own plots draw the values of the micrographs, as the plots above
+  const visibleCustomPlots = seriesKind ? customPlots.plots.filter((plot) => !plot.hidden) : [];
   const thresholds = monitor?.thresholds ?? null;
   // The points as shown: with the coordinates picked on their micrograph, which come later than the CTF
   const points = useMemo(() => withParticles(series.points, picking.counts, thresholds),
@@ -793,7 +919,14 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
               <div className="ml-auto flex items-center gap-2">
               <CustomizeMonitorView mode={mode} visibility={preferences[mode]}
                                     onChange={(section, visible) => setVisible(mode, section, visible)}
-                                    onRestore={() => { restore(mode); cardOrder.restore(mode); }} />
+                                    onRestore={() => { restore(mode); cardOrder.restore(mode); }}
+                                    customPlots={mode === "spa" ? {
+                                      plots: customPlots.plots,
+                                      onAdd: () => setPlotForm({}),
+                                      onEdit: (plot) => setPlotForm({ plot }),
+                                      onRemove: customPlots.remove,
+                                      onShow: (id, visible) => customPlots.setHidden(id, !visible),
+                                    } : undefined} />
               <button type="button" title="Alert thresholds" aria-label="Thresholds"
                       className="flex items-center gap-1.5 rounded-lg border border-app-border bg-app-accent-soft px-2.5 py-1 text-[15px] text-app-text hover:bg-app-hover disabled:opacity-60"
                       onClick={() => setEditing(true)} disabled={!monitor}>
@@ -880,7 +1013,8 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
           </div>
         ) : null}
 
-        {MONITOR_SECTIONS[mode].every(([section]) => preferences[mode][section] === false) ? (
+        {MONITOR_SECTIONS[mode].every(([section]) => preferences[mode][section] === false)
+          && (mode !== "spa" || customPlots.plots.every((plot) => plot.hidden)) ? (
           <div className="rounded-xl border border-app-border bg-app-surface p-6 text-[15px] text-app-muted">
             No sections selected. Use Customize view to choose what to display. Alerts remain active.
           </div>
@@ -917,8 +1051,8 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
             </section>
           ) : null}
 
-          {(seriesKind && visiblePlots.length > 0) || showDose ? (
-            <section className={`grid grid-cols-1 gap-3 ${visiblePlots.length + Number(showDose) > 1 ? "lg:grid-cols-2" : ""}`} aria-label="Quality over time">
+          {(seriesKind && visiblePlots.length + visibleCustomPlots.length > 0) || showDose ? (
+            <section className={`grid grid-cols-1 gap-3 ${visiblePlots.length + visibleCustomPlots.length + Number(showDose) > 1 ? "lg:grid-cols-2" : ""}`} aria-label="Quality over time">
               {seriesKind === "micrographs" && visiblePlots.length > 0 ? (
                 <div className="rounded-xl border border-app-border bg-app-surface p-3 text-[15px] text-app-muted col-span-full">
                   No CTF estimation yet: the drift of the aligned micrographs is shown meanwhile.
@@ -937,6 +1071,26 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                                dark={dark} thresholdChanges={thresholdChanges}
                                onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined}
                                onPick={spec === PARTICLES_PLOT && pickedCoordinates ? openParticles : openMicrograph} />
+                ) })),
+                // The user's own plots, after the monitor's ones until moved
+                ...visibleCustomPlots.map((plot) => ({ id: plot.id, label: customPlotTitle(plot), node: (
+                  plot.kind === "scatter" ? (
+                    <CustomScatterPlot plot={plot} points={shownPoints} thresholds={thresholds} dark={dark}
+                                       filtered={timeView.active} onPick={openMicrograph}
+                                       thresholdChanges={thresholdChanges}
+                                       onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                  ) : plot.kind === "histogram" ? (
+                    <MonitorHistogram spec={customHistogramSpec(plot)} points={shownPoints} filtered={timeView.active}
+                                      dark={dark} thresholds={thresholds} thresholdChanges={thresholdChanges}
+                                      onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                  ) : (
+                    <MonitorPlot spec={customTimeSpec(plot)} points={shownPoints} thresholds={thresholds} byOrder={!live}
+                                 timeView={timeView} orderPositions={orderPositions}
+                                 onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
+                                 dark={dark} thresholdChanges={thresholdChanges}
+                                 onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined}
+                                 onPick={openMicrograph} />
+                  )
                 ) })),
               ]} />
             </section>
@@ -977,6 +1131,15 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
       </div>
       </div>
 
+      {plotForm ? (
+        <CustomPlotDialog plot={plotForm.plot} onCancel={() => setPlotForm(null)}
+                          onSave={(plot) => {
+                            if (plotForm.plot) customPlots.update(plotForm.plot.id, plot);
+                            else customPlots.add(plot);
+                            setPlotForm(null);
+                          }}
+                          container={rootRef.current?.ownerDocument.body ?? undefined} />
+      ) : null}
       {/* In the window the monitor is in, also when it was moved to another one */}
       <ImagePreviewDialog image={preview} onClose={() => setPreview(null)}
                           container={rootRef.current?.ownerDocument.body ?? undefined} />

@@ -1,13 +1,24 @@
 import { useId, useState } from "react";
 import Popover from "@mui/material/Popover";
-import { SlidersHorizontal } from "lucide-react";
+import { Pencil, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { type CustomPlot, customPlotTitle } from "./custom-plots";
 import { MONITOR_SECTIONS, type MonitorMode, type MonitorSection, type SectionVisibility } from "./monitor-view-preferences";
 
-export default function CustomizeMonitorView({ mode, visibility, onChange, onRestore }: {
+/** The plots the user made, and what can be done with them. */
+export type CustomPlotsControls = {
+  plots: CustomPlot[];
+  onAdd: () => void;
+  onEdit: (plot: CustomPlot) => void;
+  onRemove: (id: string) => void;
+  onShow: (id: string, visible: boolean) => void;
+};
+
+export default function CustomizeMonitorView({ mode, visibility, onChange, onRestore, customPlots }: {
   mode: MonitorMode;
   visibility: SectionVisibility;
   onChange: (section: MonitorSection, visible: boolean) => void;
   onRestore: () => void;
+  customPlots?: CustomPlotsControls;
 }) {
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const id = useId();
@@ -37,6 +48,46 @@ export default function CustomizeMonitorView({ mode, visibility, onChange, onRes
               </label>
             ))}
           </div>
+          {customPlots ? (
+            <div className="mb-3 border-t border-app-border pt-2">
+              <h3 className="text-[15px] font-semibold">My plots</h3>
+              <div className="mt-1 flex flex-col gap-0.5">
+                {customPlots.plots.map((plot) => {
+                  const title = customPlotTitle(plot);
+                  return (
+                    <div key={plot.id} className="flex items-center gap-1 rounded px-2 py-1 hover:bg-app-hover">
+                      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[15px]">
+                        <input type="checkbox" checked={!plot.hidden} className="accent-app-accent"
+                               onChange={(event) => customPlots.onShow(plot.id, event.target.checked)} />
+                        <span className="truncate" title={title}>{title}</span>
+                      </label>
+                      <button type="button" aria-label={`Edit ${title}`} title="Edit"
+                              className="rounded p-1 text-app-subtle hover:text-app-text"
+                              onClick={() => {
+                                setAnchor(null);
+                                customPlots.onEdit(plot);
+                              }}>
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button type="button" aria-label={`Delete ${title}`} title="Delete"
+                              className="rounded p-1 text-app-subtle hover:text-app-danger"
+                              onClick={() => customPlots.onRemove(plot.id)}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+              <button type="button"
+                      onClick={() => {
+                        setAnchor(null);
+                        customPlots.onAdd();
+                      }}
+                      className="mt-1 flex items-center gap-1.5 rounded px-2 py-1.5 text-[15px] text-app-accent hover:bg-app-hover">
+                <Plus className="h-4 w-4" />Add a plot
+              </button>
+            </div>
+          ) : null}
           <p className="border-t border-app-border pt-2 text-[13px] text-app-muted">
             Sections appear when data is available. Hidden sections still generate alerts.
           </p>

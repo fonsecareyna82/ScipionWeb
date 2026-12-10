@@ -818,6 +818,105 @@ describe("StreamingMonitorView", () => {
     expect(await screen.findByTestId("preview-overlay")).toHaveAttribute("viewBox", "0 0 2048 2048");
   });
 
+  describe("plots made by the user", () => {
+    const openForm = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Customize view" }));
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Customize monitor view" }))
+        .getByRole("button", { name: "Add a plot" }));
+      return screen.findByRole("dialog", { name: "Add a plot" });
+    };
+
+    it("draws one value against another, with the thresholds of both, and opens the micrograph of a point", async () => {
+      const fetchCTFMicrographImageObjectUrl = vi.fn().mockResolvedValue({ url: "blob:mic", revoke: vi.fn() });
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1), point(2, { defocusU: 45000, resolution: 6, alerts: ["maxDefocus"] })])),
+          fetchCTFMicrographImageObjectUrl,
+        }),
+      });
+      await screen.findAllByText("ctffind");
+
+      const form = await openForm();
+      fireEvent.click(within(form).getByRole("radio", { name: /One value against another/ }));
+      fireEvent.change(within(form).getByRole("combobox", { name: "Horizontal axis" }), { target: { value: "defocusU" } });
+      fireEvent.change(within(form).getByRole("combobox", { name: "Vertical axis" }), { target: { value: "resolution" } });
+      expect(within(form).getByTestId("custom-plot-name")).toHaveTextContent("CTF resolution vs Defocus U");
+      fireEvent.click(within(form).getByRole("button", { name: "Add plot" }));
+
+      const plot = await screen.findByTestId("custom-scatter-plot");
+      expect(plot.querySelector(".truncate")).toHaveTextContent("CTF resolution vs Defocus U");
+      const chart = within(plot).getByTestId("mock-plotly");
+      // The defocus range as vertical lines; the resolution has no threshold
+      expect(JSON.parse(chart.getAttribute("data-x-limits")!)).toEqual([1000, 40000]);
+      const serie = within(chart).getByRole("button", { name: "CTF resolution vs Defocus U" });
+      expect(serie).toHaveAttribute("data-points", "2");
+      // The micrograph past the defocus range is red
+      expect(JSON.parse(serie.getAttribute("data-colours")!)[1]).not.toEqual(JSON.parse(serie.getAttribute("data-colours")!)[0]);
+
+      fireEvent.click(serie);
+      await waitFor(() => expect(fetchCTFMicrographImageObjectUrl.mock.calls.some((call) => call[4]?.size === 1024)).toBe(true));
+    });
+
+    it("draws values over the session only with one unit, up to three, named after them", async () => {
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1, { totalDrift: 12 })])),
+        }),
+      });
+      await screen.findAllByText("ctffind");
+      const form = await openForm();
+      // CTF resolution is chosen at first: only values in Å can join it
+      fireEvent.click(within(form).getByRole("checkbox", { name: /Total drift/ }));
+      expect(within(form).getByRole("checkbox", { name: /Particles/ })).toBeDisabled();
+      expect(within(form).getByRole("checkbox", { name: /Phase shift/ })).toBeDisabled();
+      fireEvent.click(within(form).getByRole("checkbox", { name: /Astigmatism/ }));
+      // Three chosen: no more
+      expect(within(form).getByRole("checkbox", { name: /Defocus U/ })).toBeDisabled();
+      expect(within(form).getByTestId("custom-plot-name")).toHaveTextContent("CTF resolution, Total drift and Astigmatism");
+      fireEvent.click(within(form).getByRole("button", { name: "Add plot" }));
+
+      const card = (await screen.findByText("CTF resolution, Total drift and Astigmatism")).closest('[data-testid="monitor-plot"]')!;
+      const chart = within(card as HTMLElement).getByTestId("mock-plotly");
+      expect(within(chart).getAllByRole("button").filter((button) => button.hasAttribute("data-points"))
+        .map((button) => button.textContent)).toEqual(["CTF resolution", "Total drift", "Astigmatism"]);
+    });
+
+    it("keeps the plots made, and hides, edits and deletes them from Customize view", async () => {
+      const service = () => createProjectServiceMock({
+        fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1, { totalDrift: 12 })])),
+      });
+      const { unmount } = renderWithProviders(<StreamingMonitorView projectId={7} />, { service: service() });
+      await screen.findAllByText("ctffind");
+      let form = await openForm();
+      fireEvent.click(within(form).getByRole("radio", { name: /Distribution/ }));
+      fireEvent.change(within(form).getByRole("combobox", { name: "Value" }), { target: { value: "totalDrift" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Add plot" }));
+      expect(await screen.findByText("Total drift distribution")).toBeInTheDocument();
+      unmount();
+
+      // Kept for the next time the monitor opens
+      renderWithProviders(<StreamingMonitorView projectId={7} />, { service: service() });
+      expect(await screen.findByText("Total drift distribution")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Customize view" }));
+      let menu = screen.getByRole("dialog", { name: "Customize monitor view" });
+      fireEvent.click(within(menu).getByRole("checkbox", { name: "Total drift distribution" }));
+      await waitFor(() => expect(screen.queryAllByText("Total drift distribution")).toHaveLength(1));
+
+      fireEvent.click(within(menu).getByRole("checkbox", { name: "Total drift distribution" }));
+      fireEvent.click(within(menu).getByRole("button", { name: "Edit Total drift distribution" }));
+      form = await screen.findByRole("dialog", { name: "Edit plot" });
+      fireEvent.change(within(form).getByRole("combobox", { name: "Value" }), { target: { value: "resolution" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("CTF resolution distribution")).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: "Customize view" }));
+      menu = screen.getByRole("dialog", { name: "Customize monitor view" });
+      fireEvent.click(within(menu).getByRole("button", { name: "Delete CTF resolution distribution" }));
+      await waitFor(() => expect(screen.queryAllByText("CTF resolution distribution")).toHaveLength(0));
+    });
+  });
+
   it("updates the form immediately and automatically saves slider changes", async () => {
     const fetchStreamingMonitor = vi.fn().mockResolvedValue(answer([point(1)]));
     const saveStreamingMonitorThresholds = vi.fn().mockResolvedValue({ ...THRESHOLDS, maxAstigmatism: 800 });
