@@ -271,6 +271,11 @@ const ACQUISITION_UNITS: Record<StreamingMonitorAcquisition["stage"], string> = 
   movies: "movies", micrographs: "micrographs", tiltseries: "tilt series", tiltseriesmovies: "tilt series",
 };
 
+/** An output the monitor can follow, with the number its protocol has in the graph, as several share a name. */
+export function followedOutputText(output: { protocolId: string; label: string; outputName: string }): string {
+  return `#${output.protocolId} ${output.label} · ${output.outputName}`;
+}
+
 /**
  * Which acquisition (an import) the monitor follows, when the project has several: two grids, a second
  * session on other movies. Shown only then; open ones are marked, as their imports still take files.
@@ -289,7 +294,7 @@ export function AcquisitionSelect({ acquisitions, value, onChange }: {
               value={value ?? ""} onChange={(event) => onChange(Number(event.target.value))}>
         {acquisitions.map((acquisition) => (
           <option key={acquisition.setId} value={acquisition.setId}>
-            {`${acquisition.streaming ? "● " : ""}${acquisition.label} · ${acquisition.items.toLocaleString()} `
+            {`${acquisition.streaming ? "● " : ""}#${acquisition.protocolId} ${acquisition.label} · ${acquisition.items.toLocaleString()} `
               + ACQUISITION_UNITS[acquisition.stage]}
           </option>
         ))}

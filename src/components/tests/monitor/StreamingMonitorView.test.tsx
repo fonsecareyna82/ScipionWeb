@@ -111,7 +111,7 @@ describe("StreamingMonitorView", () => {
 
     const select = await screen.findByRole("combobox", { name: "Acquisition to follow" });
     expect(select).toHaveValue("110");
-    expect(screen.getByRole("option", { name: "● import grid 2 · 8 movies" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "● #11 import grid 2 · 8 movies" })).toBeInTheDocument();
 
     fireEvent.change(select, { target: { value: "10" } });
 
@@ -530,6 +530,9 @@ describe("StreamingMonitorView", () => {
                         { service: createProjectServiceMock({ fetchStreamingMonitor }) });
     await screen.findByText("ctffind");
 
+    // Both share a name: the number of their protocol tells them apart
+    expect(screen.getByRole("option", { name: "#9 alignPCA-2D · outputClasses" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "#19 alignPCA-2D (2) · outputClasses" })).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("2D classes to follow"), { target: { value: "91" } });
 
     await waitFor(() => expect(fetchStreamingMonitor).toHaveBeenLastCalledWith(7, expect.objectContaining({

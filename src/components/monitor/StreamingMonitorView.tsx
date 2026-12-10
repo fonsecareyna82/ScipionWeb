@@ -38,7 +38,7 @@ import {
   type SeriesState,
 } from "./streaming-monitor-data";
 import StreamingMonitorThresholdsDialog from "./StreamingMonitorThresholdsDialog";
-import { AcquisitionSelect, HelpHint, PlotHeader, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
+import { AcquisitionSelect, HelpHint, followedOutputText, PlotHeader, StageCard, StreamFlowStatus, plotBox, plotFrame } from "./monitor-parts";
 import TomoMonitorView from "./TomoMonitorView";
 import { AlertsButton, AlertsPanel, useUnseenAlerts, type MonitorAlert } from "./MonitorAlertsPanel";
 import LatestMicrographsTable, { LATEST_MICROGRAPHS } from "./LatestMicrographsTable";
@@ -795,7 +795,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                     onChange={(event) => setCtfSetId(Number(event.target.value))}
                   >
                     {monitor.ctfOutputs.map((output) => (
-                      <option key={output.setId} value={output.setId}>{`${output.label} · ${output.outputName}`}</option>
+                      <option key={output.setId} value={output.setId}>{followedOutputText(output)}</option>
                     ))}
                   </select>
                 </label>
@@ -811,7 +811,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                     onChange={(event) => setCoordinatesSetId(Number(event.target.value))}
                   >
                     {monitor.coordinatesOutputs.map((output) => (
-                      <option key={output.setId} value={output.setId}>{`${output.label} · ${output.outputName}`}</option>
+                      <option key={output.setId} value={output.setId}>{followedOutputText(output)}</option>
                     ))}
                   </select>
                 </label>
@@ -831,7 +831,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                     }}
                   >
                     {monitor.classesOutputs.map((output) => (
-                      <option key={output.setId} value={output.setId}>{`${output.label} · ${output.outputName}`}</option>
+                      <option key={output.setId} value={output.setId}>{followedOutputText(output)}</option>
                     ))}
                   </select>
                 </label>

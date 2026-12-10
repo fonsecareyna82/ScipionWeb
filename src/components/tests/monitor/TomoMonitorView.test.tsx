@@ -153,7 +153,7 @@ describe("The tomography view of the monitor", () => {
     const service = render({ ...tomo([row(1, "TS_01")]), acquisitions, acquisitionSetId: 15 });
 
     const select = await screen.findByRole("combobox", { name: "Acquisition to follow" });
-    expect(screen.getByRole("option", { name: "import grid 1 · 12 tilt series" })).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "#1 import grid 1 · 12 tilt series" })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: "10" } });
 
     await waitFor(() => expect(service.fetchTomoMonitor).toHaveBeenLastCalledWith(7, { tsSetId: null, acquisitionSetId: 10 }));
