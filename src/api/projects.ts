@@ -5351,6 +5351,7 @@ export async function fetchStreamingMonitor(projectId: Id, query: StreamingMonit
     flow: monitorFlow(raw?.flow),
     ctfOutputs: list(raw?.ctfOutputs),
     coordinatesOutputs: list(raw?.coordinatesOutputs),
+    particlesOutputs: list(raw?.particlesOutputs),
     classesOutputs: list(raw?.classesOutputs),
     thresholds: raw?.thresholds && typeof raw.thresholds === "object" ? raw.thresholds : {},
     exposures: validExposures ? { ...exposures, points: exposures.points.map((row: any) => ({ ...row,

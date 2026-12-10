@@ -23,6 +23,16 @@ describe("fetchStreamingMonitor", () => {
                               protocolId: "4", outputName: "outputCoordinates", boxSize: 180 });
   });
 
+  it("keeps every choice the monitor offers, the particles too, and asks for the particles chosen", async () => {
+    const particles = [{ setId: 50, protocolId: "22", label: "extract", outputName: "outputParticles", status: "running" }];
+    respond({ particlesOutputs: particles, classesOutputs: [], coordinatesOutputs: [], ctfOutputs: [] });
+
+    const answer = await fetchStreamingMonitor(7, { particlesSetId: 50 });
+
+    expect(answer.particlesOutputs).toEqual(particles);
+    expect(String(vi.mocked(fetchWithAuth).mock.calls[0][0])).toContain("particlesSetId=50");
+  });
+
   it("has no picking location without a picking", async () => {
     respond({ picking: { setId: null, reset: false, lastRowId: null, complete: true, counts: {} } });
 
