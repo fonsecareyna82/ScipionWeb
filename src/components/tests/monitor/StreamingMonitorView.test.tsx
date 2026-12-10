@@ -145,7 +145,8 @@ describe("StreamingMonitorView", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Restore default view" }));
     fireEvent.keyDown(screen.getByRole("dialog", { name: "Customize monitor view" }), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "Customize monitor view" })).not.toBeInTheDocument());
-    expect(handles()).toEqual(["Move CTF resolution", "Move Defocus", "Move Astigmatism |U − V|", "Move Drift"]);
+    // The standard order follows the processing: the movies' drift, then the CTF
+    expect(handles()).toEqual(["Move Drift", "Move CTF resolution", "Move Defocus", "Move Astigmatism |U − V|"]);
   });
 
   it("shows the stages, the plots and the alerts of the stream", async () => {
@@ -861,9 +862,10 @@ describe("StreamingMonitorView", () => {
     expect(trace.getAttribute("data-colours")).not.toBe(original);
     fireEvent.click(screen.getByRole("checkbox", { name: "Enable Astigmatism above" }));
     expect(trace).toHaveAttribute("data-colours", original);
-    const resolution = within(screen.getAllByTestId("monitor-plot")[0]).getByRole("slider", { name: "CTF resolution worse than slider" });
+    const resolutionPlot = screen.getAllByTestId("monitor-plot")[1];
+    const resolution = within(resolutionPlot).getByRole("slider", { name: "CTF resolution worse than slider" });
     expect(resolution).toBeDisabled();
-    fireEvent.click(within(screen.getAllByTestId("monitor-plot")[0]).getByRole("checkbox", { name: "Enable CTF resolution worse than" }));
+    fireEvent.click(within(resolutionPlot).getByRole("checkbox", { name: "Enable CTF resolution worse than" }));
     expect(resolution).toBeEnabled();
   });
 

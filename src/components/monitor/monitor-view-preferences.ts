@@ -3,11 +3,12 @@ import { jwtDecode } from "jwt-decode";
 
 export const MONITOR_SECTIONS = {
   spa: [
+    // In the order the data goes through the processing: movies, their alignment, CTF, picking, 2D classes
     ["summary", "Quality summary"],
-    ["pipeline", "Pipeline"], ["resolution", "CTF resolution"], ["defocus", "Defocus"],
-    ["astigmatism", "Astigmatism"], ["drift", "Drift"], ["dose", "Dose stability"],
-    ["particles", "Particles per micrograph"], ["classes", "2D classes"],
-    ["latest", "Latest micrographs"], ["distributions", "Distributions"],
+    ["pipeline", "Pipeline"], ["dose", "Dose stability"], ["drift", "Drift"],
+    ["resolution", "CTF resolution"], ["defocus", "Defocus"], ["astigmatism", "Astigmatism"],
+    ["particles", "Particles per micrograph"], ["latest", "Latest micrographs"],
+    ["distributions", "Distributions"], ["classes", "2D classes"],
   ],
   tomo: [
     ["tomoSummary", "Tomography summary"],

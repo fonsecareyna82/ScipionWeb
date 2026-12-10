@@ -51,16 +51,17 @@ export function thresholdUnit(kind: StreamingMonitorThresholdName): string {
   return THRESHOLD_UNITS[kind] ?? "Å";
 }
 
+// As the processing goes: the movies (pauses, dose), their alignment, the CTF, the picking; then the stages
 export const THRESHOLD_ORDER: StreamingMonitorThresholdName[] = [
+  "maxMoviePauseMinutes",
+  "maxDoseDifference",
+  "maxFrameShift",
+  "maxTotalDrift",
   "minDefocus",
   "maxDefocus",
   "maxAstigmatism",
   "maxResolution",
-  "maxFrameShift",
-  "maxTotalDrift",
   "minParticles",
-  "maxDoseDifference",
-  "maxMoviePauseMinutes",
   "maxStageStallMinutes",
 ];
 

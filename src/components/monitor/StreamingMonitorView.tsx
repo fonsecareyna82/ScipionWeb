@@ -96,7 +96,22 @@ const LATEST_HELP =
   + "a threshold are red. Click the micrograph or its power spectrum to see it bigger.";
 
 
+// In the order the data goes through the processing: the movies' drift first, then the CTF
 const PLOTS: PlotSpec[] = [
+  {
+    title: "Drift",
+    section: "drift",
+    unit: "Å",
+    series: [
+      { name: "Total drift", value: (point) => point.totalDrift },
+      { name: "Largest frame shift", value: (point) => point.maxFrameShift },
+    ],
+    limits: ["maxTotalDrift", "maxFrameShift"],
+    alerts: ["maxTotalDrift", "maxFrameShift"],
+    help: "How much the sample moved during each movie, in Å: the whole path (total drift) and the largest "
+      + "jump between two frames. High values usually mean an unstable sample or a charging grid.",
+    empty: "No drift: the movie alignment of this stream does not keep the shifts of the frames.",
+  },
   {
     title: "CTF resolution",
     section: "resolution",
@@ -133,20 +148,6 @@ const PLOTS: PlotSpec[] = [
     help: "The difference between the two defocus values, in Å. A large one means the image is stretched in "
       + "one direction: the astigmatism of the microscope needs correcting.",
     empty: "No astigmatism estimated for these micrographs yet.",
-  },
-  {
-    title: "Drift",
-    section: "drift",
-    unit: "Å",
-    series: [
-      { name: "Total drift", value: (point) => point.totalDrift },
-      { name: "Largest frame shift", value: (point) => point.maxFrameShift },
-    ],
-    limits: ["maxTotalDrift", "maxFrameShift"],
-    alerts: ["maxTotalDrift", "maxFrameShift"],
-    help: "How much the sample moved during each movie, in Å: the whole path (total drift) and the largest "
-      + "jump between two frames. High values usually mean an unstable sample or a charging grid.",
-    empty: "No drift: the movie alignment of this stream does not keep the shifts of the frames.",
   },
 ];
 
@@ -884,6 +885,12 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                 </div>
               ) : null}
               <SortableCards order={cardOrder.order.spa} onReorder={(ids) => cardOrder.setShownOrder("spa", ids)} cards={[
+                // The movies' dose first: it comes before anything made from them
+                ...(showDose ? [{ id: DOSE_PLOT.section, label: DOSE_PLOT.title, node: (
+                  <MonitorPlot spec={DOSE_PLOT} points={shownDose} thresholds={thresholds} byOrder={!live} dark={dark}
+                               timeView={timeView} orderPositions={orderPositions} onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
+                               thresholdChanges={thresholdChanges} onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
+                ) }] : []),
                 ...visiblePlots.map((spec) => ({ id: spec.section, label: spec.title, node: (
                   <MonitorPlot spec={spec} points={shownPoints} thresholds={thresholds} byOrder={!live}
                                timeView={timeView} orderPositions={orderPositions} onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
@@ -891,11 +898,6 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                                onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined}
                                onPick={spec === PARTICLES_PLOT && pickedCoordinates ? openParticles : openMicrograph} />
                 ) })),
-                ...(showDose ? [{ id: DOSE_PLOT.section, label: DOSE_PLOT.title, node: (
-                  <MonitorPlot spec={DOSE_PLOT} points={shownDose} thresholds={thresholds} byOrder={!live} dark={dark}
-                               timeView={timeView} orderPositions={orderPositions} onTimeViewport={(viewport) => timeRange.setViewport("spa", viewport)}
-                               thresholdChanges={thresholdChanges} onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
-                ) }] : []),
               ]} />
             </section>
           ) : null}
@@ -910,15 +912,6 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
             </section>
           ) : null}
 
-          {monitor?.classes && preferences.spa.classes !== false ? (
-            <section className="rounded-xl border border-app-border bg-app-surface p-3" aria-label="2D classes">
-              <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-app-subtle">
-                2D classes <HelpHint text={CLASSES_HELP} />
-              </div>
-              <ClassesGallery projectId={projectId} classes={monitor.classes} onOpen={openClass} />
-            </section>
-          ) : null}
-
           {seriesKind === "ctf" && preferences.spa.distributions !== false ? (
             <section className="grid grid-cols-1 gap-3 lg:grid-cols-2" aria-label="Distributions">
               {HISTOGRAMS.map((spec) => (
@@ -926,6 +919,16 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                                   thresholds={thresholds} thresholdChanges={thresholdChanges}
                                   onThresholdChange={svc.saveStreamingMonitorThresholds ? changeThresholds : undefined} />
               ))}
+            </section>
+          ) : null}
+
+          {/* The 2D classes last: they are made from everything above */}
+          {monitor?.classes && preferences.spa.classes !== false ? (
+            <section className="rounded-xl border border-app-border bg-app-surface p-3" aria-label="2D classes">
+              <div className="mb-2 flex items-center gap-2 text-[13px] font-semibold uppercase tracking-wide text-app-subtle">
+                2D classes <HelpHint text={CLASSES_HELP} />
+              </div>
+              <ClassesGallery projectId={projectId} classes={monitor.classes} onOpen={openClass} />
             </section>
           ) : null}
 

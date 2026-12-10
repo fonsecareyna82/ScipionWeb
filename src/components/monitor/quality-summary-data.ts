@@ -89,8 +89,9 @@ function recentItems<T extends { id: number }>(rows: T[], count: number): T[] {
 
 function spaMetrics(hasCtf: boolean, hasPicking: boolean, visibility: SectionVisibility): QualityMetric[] {
   const metrics: QualityMetric[] = [
-    ...(hasCtf ? CTF_METRICS : []),
+    // The movies' drift before the CTF, as the processing goes
     { id: "drift", label: "Drift", limits: ["maxTotalDrift", "maxFrameShift"] },
+    ...(hasCtf ? CTF_METRICS : []),
     ...(hasPicking ? [{ id: "particles", label: "Picking", limits: ["minParticles"] as Limit[] }] : []),
   ];
   return metrics.filter((metric) => visibility[metric.id as MonitorSection] !== false);
