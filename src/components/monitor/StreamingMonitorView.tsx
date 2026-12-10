@@ -948,8 +948,7 @@ export default function StreamingMonitorView({ projectId, embedded = false }: { 
                 Latest micrographs <HelpHint text={LATEST_HELP} />
               </div>
               <LatestMicrographsTable projectId={projectId} protocolId={ctfStage.protocolId} outputName={ctfStage.outputName}
-                                      points={shownPoints} onOpen={openMicrograph} showParticles={hasPicking}
-                                      coordinates={pickedCoordinates} onOpenParticles={openParticles} />
+                                      points={shownPoints} onOpen={openMicrograph} showParticles={hasPicking} />
             </section>
           ) : null}
 
