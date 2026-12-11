@@ -356,7 +356,7 @@ export function FollowSelect({ heading, ariaLabel, title, options, value, onChan
 
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <span className="text-center text-[13px] font-medium text-app-muted">{heading}</span>
+      <span className="text-center text-[13.5px] font-bold text-app-text">{heading}</span>
       <button type="button" role="combobox" aria-label={ariaLabel} title={title ?? ariaLabel}
               aria-haspopup="listbox" aria-expanded={Boolean(anchor)} aria-controls={anchor ? listId : undefined}
               onClick={(event) => setAnchor(event.currentTarget)}
