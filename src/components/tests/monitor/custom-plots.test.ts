@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { customPlotTitle, isValidCustomPlot, readCustomPlots } from "@/components/monitor/custom-plots";
+import { customPlotHelp, customPlotTitle, isValidCustomPlot, readCustomPlots, sharesScale } from "@/components/monitor/custom-plots";
 
 afterEach(() => localStorage.clear());
 
@@ -20,6 +20,17 @@ describe("The plots made by the user", () => {
     expect(isValidCustomPlot({ kind: "scatter", metrics: ["particles", "resolution"] })).toBe(true);
     expect(isValidCustomPlot({ kind: "scatter", metrics: ["resolution", "resolution"] })).toBe(false);
     expect(isValidCustomPlot({ kind: "histogram", metrics: ["particles", "resolution"] })).toBe(false);
+  });
+
+  it("draw defocus U against V on one scale, and say the astigmatism is how far from the equal line", () => {
+    expect(sharesScale({ kind: "scatter", metrics: ["defocusU", "defocusV"] })).toBe(true);
+    expect(sharesScale({ kind: "scatter", metrics: ["defocusV", "defocusU"] })).toBe(true);
+    // The same unit is not enough: the CTF resolution and the defocus are both in Å
+    expect(sharesScale({ kind: "scatter", metrics: ["defocusU", "resolution"] })).toBe(false);
+    expect(sharesScale({ kind: "time", metrics: ["defocusU", "defocusV"] })).toBe(false);
+    expect(customPlotHelp({ kind: "scatter", metrics: ["defocusU", "defocusV"] })).toContain("astigmatism");
+    expect(customPlotHelp({ kind: "scatter", metrics: ["defocusU", "resolution"] }))
+      .toContain("Points that line up show that the two values go together.");
   });
 
   it("read back only the plots that can be drawn", () => {

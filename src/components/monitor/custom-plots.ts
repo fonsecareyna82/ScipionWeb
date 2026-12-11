@@ -23,6 +23,8 @@ export type Metric = {
   value: (point: StreamingMonitorPoint) => number | undefined;
   /** The thresholds of this value: drawn as lines, and the points past them in red. */
   limits: StreamingMonitorThresholdName[];
+  /** Values measuring the same thing (defocus U and V): drawn against each other on one scale. */
+  scale?: string;
 };
 
 // In the order the data goes through the processing: the movies' drift, the CTF, the picking
@@ -31,9 +33,9 @@ export const METRICS: Metric[] = [
   { key: "maxFrameShift", label: "Largest frame shift", unit: "Å", value: (point) => point.maxFrameShift,
     limits: ["maxFrameShift"] },
   { key: "defocusU", label: "Defocus U", unit: "Å", value: (point) => point.defocusU,
-    limits: ["minDefocus", "maxDefocus"] },
+    limits: ["minDefocus", "maxDefocus"], scale: "defocus" },
   { key: "defocusV", label: "Defocus V", unit: "Å", value: (point) => point.defocusV,
-    limits: ["minDefocus", "maxDefocus"] },
+    limits: ["minDefocus", "maxDefocus"], scale: "defocus" },
   { key: "astigmatism", label: "Astigmatism", unit: "Å",
     value: (point) => (point.astigmatism === undefined ? undefined : Math.abs(point.astigmatism)),
     limits: ["maxAstigmatism"] },
@@ -66,14 +68,26 @@ export function customPlotTitle(plot: Pick<CustomPlot, "kind" | "metrics">): str
   return labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}` : labels[0];
 }
 
+/** A scatter of two values measuring the same thing (defocus U and V; not just the same unit, as the CTF
+ *  resolution and the defocus): drawn on one scale, with the line where both are equal. */
+export function sharesScale(plot: Pick<CustomPlot, "kind" | "metrics">): boolean {
+  if (plot.kind !== "scatter" || plot.metrics.length !== 2) return false;
+  const [first, second] = plot.metrics.map(metricOf);
+  return first.scale !== undefined && first.scale === second.scale;
+}
+
 /** What a plot shows, for its help. */
 export function customPlotHelp(plot: Pick<CustomPlot, "kind" | "metrics">): string {
   // "Total drift" reads "total drift" inside a sentence; "CTF resolution" keeps its capitals
   const labels = plot.metrics.map((key) => metricOf(key).label)
     .map((label) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label));
   if (plot.kind === "scatter") {
-    return `Your plot: one point per micrograph, its ${labels[1]} against its ${labels[0]}. Points that line up `
-      + "show that the two values go together.";
+    const intro = `Your plot: one point per micrograph, its ${labels[1]} against its ${labels[0]}.`;
+    if (sharesScale(plot)) {
+      return `${intro} Defocus U is always the larger one, so the points lie on the dotted line, where both are `
+        + "equal, or just to one side of it: how far a point is from the line is that micrograph's astigmatism.";
+    }
+    return `${intro} Points that line up show that the two values go together.`;
   }
   if (plot.kind === "histogram") return `Your plot: how many micrographs have each ${labels[0]}.`;
   return `Your plot: the ${labels.join(" and ")} of each micrograph as it arrives.`;

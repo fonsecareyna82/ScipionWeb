@@ -27,7 +27,8 @@ vi.mock("react-plotly.js", () => ({
   default: ({ data, layout, onClick, onRelayout }: { onRelayout?: (event: Record<string, unknown>) => void; layout?: { xaxis?: { type?: string; range?: unknown[] }; shapes?: Array<{ y0: number; x0?: number }> }; data: Array<{ name: string; customdata?: unknown[][]; x: unknown[]; marker?: { color: string[] } }>; onClick?: (event: unknown) => void }) => (
     <div data-testid="mock-plotly" data-limits={JSON.stringify(layout?.shapes?.map((shape) => shape.y0) ?? [])}
          data-x-limits={JSON.stringify(layout?.shapes?.map((shape) => shape.x0) ?? [])}
-         data-time-range={JSON.stringify(layout?.xaxis?.range ?? [])}>
+         data-time-range={JSON.stringify(layout?.xaxis?.range ?? [])}
+         data-y-range={JSON.stringify((layout as { yaxis?: { range?: unknown[] } } | undefined)?.yaxis?.range ?? [])}>
       {onRelayout ? <>
         <button type="button" aria-label={`Zoom time ${data[0]?.name}`} onClick={() => onRelayout(layout?.xaxis?.type === "date"
           ? { "xaxis.range[0]": wall("2026-10-21T11:45:00Z"), "xaxis.range[1]": wall("2026-10-21T12:00:00Z") }
@@ -864,6 +865,33 @@ describe("StreamingMonitorView", () => {
 
       fireEvent.click(serie);
       await waitFor(() => expect(fetchCTFMicrographImageObjectUrl.mock.calls.some((call) => call[4]?.size === 1024)).toBe(true));
+    });
+
+    it("draws defocus V against U on one scale, with the line where both are equal", async () => {
+      renderWithProviders(<StreamingMonitorView projectId={7} />, {
+        service: createProjectServiceMock({
+          fetchStreamingMonitor: vi.fn().mockResolvedValue(answer([point(1, { defocusU: 20100, defocusV: 20000 }),
+                                                                   point(2, { defocusU: 25300, defocusV: 25000 })])),
+        }),
+      });
+      await screen.findAllByText("ctffind");
+      const form = await openForm();
+      fireEvent.click(within(form).getByRole("radio", { name: /One value against another/ }));
+      fireEvent.change(within(form).getByRole("combobox", { name: "Horizontal axis" }), { target: { value: "defocusU" } });
+      fireEvent.change(within(form).getByRole("combobox", { name: "Vertical axis" }), { target: { value: "defocusV" } });
+      fireEvent.click(within(form).getByRole("button", { name: "Add plot" }));
+
+      const plot = await screen.findByTestId("custom-scatter-plot");
+      const chart = within(plot).getByTestId("mock-plotly");
+      // Both axes on one range, from the lowest to the highest of the values and the defocus thresholds (1000, 40000)
+      const range = JSON.parse(chart.getAttribute("data-time-range")!);
+      expect(range[0]).toBeLessThan(1000);
+      expect(range[1]).toBeGreaterThan(40000);
+      expect(JSON.parse(chart.getAttribute("data-y-range")!)).toEqual(range);
+      // The equal line from corner to corner, after the threshold lines
+      const starts = JSON.parse(chart.getAttribute("data-x-limits")!);
+      expect(starts[starts.length - 1]).toEqual(range[0]);
+      expect(JSON.parse(chart.getAttribute("data-limits")!).slice(-1)).toEqual([range[0]]);
     });
 
     it("draws values over the session only with one unit, up to three, named after them", async () => {

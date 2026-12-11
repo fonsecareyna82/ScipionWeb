@@ -56,7 +56,7 @@ import { movieQualitySummary, spaQualitySummary } from "./quality-summary-data";
 import CustomizeMonitorView from "./CustomizeMonitorView";
 import { MONITOR_SECTIONS, useMonitorViewPreferences, type MonitorSection } from "./monitor-view-preferences";
 import { useCardOrder } from "./monitor-card-order";
-import { type CustomPlot, type Metric, customPlotHelp, customPlotLimits, customPlotTitle, metricOf, useCustomPlots } from "./custom-plots";
+import { type CustomPlot, type Metric, customPlotHelp, customPlotLimits, customPlotTitle, metricOf, sharesScale, useCustomPlots } from "./custom-plots";
 import CustomPlotDialog from "./CustomPlotDialog";
 import SortableCards from "./SortableCards";
 import ThresholdSliders, { previewAlerts, type ThresholdChanges } from "./ThresholdSliders";
@@ -455,10 +455,23 @@ function CustomScatterPlot({ plot, points, thresholds, dark, onPick, thresholdCh
   const thresholdLines = (metric: Metric) => metric.limits
     .map((name) => shownThresholds?.[name])
     .filter((value): value is number => value !== null && value !== undefined);
-  const shapes = [
+  const shapes: Record<string, unknown>[] = [
     ...thresholdLines(horizontal).map((value) => ({ type: "line", yref: "paper", y0: 0, y1: 1, x0: value, x1: value, line })),
     ...thresholdLines(vertical).map((value) => ({ type: "line", xref: "paper", x0: 0, x1: 1, y0: value, y1: value, line })),
   ];
+  // Two values of the same kind (e.g. defocus U and V): one scale for both and the line where they are equal, so
+  // that how far a point is from it (e.g. the astigmatism) can be read
+  let sameRange: [number, number] | undefined;
+  if (sharesScale(plot) && shown.length > 0) {
+    const values = [...shown.flatMap((point) => [horizontal.value(point)!, vertical.value(point)!]),
+                    ...thresholdLines(horizontal), ...thresholdLines(vertical)];
+    const low = Math.min(...values);
+    const high = Math.max(...values);
+    const pad = (high - low) * 0.05 || Math.abs(high) * 0.05 || 1;
+    sameRange = [low - pad, high + pad];
+    shapes.push({ type: "line", x0: sameRange[0], y0: sameRange[0], x1: sameRange[1], y1: sameRange[1],
+                  line: { color: tokens.textMuted, width: 1, dash: "dot" } });
+  }
   const layout = {
     ...plotFrame(PLOT_HEIGHT, false, false),
     uirevision: plot.id,
@@ -467,8 +480,10 @@ function CustomScatterPlot({ plot, points, thresholds, dark, onPick, thresholdCh
     font: { color: tokens.textMuted, size: 13 },
     hovermode: "closest",
     showlegend: false,
-    xaxis: { title: { text: axisTitle(horizontal) }, gridcolor: tokens.border, zeroline: false },
-    yaxis: { title: { text: axisTitle(vertical) }, gridcolor: tokens.border, zeroline: false },
+    xaxis: { title: { text: axisTitle(horizontal) }, gridcolor: tokens.border, zeroline: false,
+             ...(sameRange ? { range: sameRange } : {}) },
+    yaxis: { title: { text: axisTitle(vertical) }, gridcolor: tokens.border, zeroline: false,
+             ...(sameRange ? { range: sameRange } : {}) },
     shapes,
   };
   return (
