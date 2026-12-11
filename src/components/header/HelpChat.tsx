@@ -31,6 +31,8 @@ const AnalyzeOutputDialog = lazy(() => import("@/components/analyze/analyze-outp
 
 // An answer from an earlier conversation: its cards show what was proposed, but nothing can be applied from them
 const CardsReadOnly = createContext(false);
+// Asking the assistant from a card (e.g. once the plugin a protocol needs is installed)
+const AskAgain = createContext<((question: string) => void) | null>(null);
 
 function EarlierNote() {
   return (
@@ -102,7 +104,7 @@ const DOC_AREAS: Record<string, string> = {
 function whereOf(card: SearchCard) {
   if (card.kind === "guide") return `${DOC_AREAS[card.area ?? "user-guide"] ?? "Documentation"} · ${card.page}`;
   if (card.kind === "param") return `Parameter of ${card.protocolLabel}${card.section ? ` · ${card.section}` : ""}`;
-  return "Protocol";
+  return card.installed === false ? "Protocol · not installed yet" : "Protocol";
 }
 
 // Scipion's helmet, the web's own logo (as in the sidebar)
@@ -197,6 +199,9 @@ function RelatedResult({ card }: { card: SearchCard }) {
               className="flex w-full items-center gap-1.5 px-2.5 py-2 text-left text-[14.5px] text-gray-900 hover:bg-gray-50 dark:text-gray-100 dark:hover:bg-gray-800">
         {iconOf(card)}
         <span className="min-w-0 flex-1 truncate">{titleOf(card)}</span>
+        {card.kind === "protocol" && card.installed === false && (
+          <span className="shrink-0 text-[13.5px] text-amber-700 dark:text-amber-300">not installed yet</span>
+        )}
         <ChevronDown className={`h-4 w-4 shrink-0 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`}
                      aria-hidden="true" />
       </button>
@@ -1185,12 +1190,31 @@ function PluginInstallCard({ card }: { card: HelpPluginInstallCard }) {
   const toggle = (pipName: string) => setPicked((current) => current.includes(pipName)
     ? current.filter((name) => name !== pipName) : [...current, pipName]);
   const processing = useOptionalProcessingPlugins();
+  const askAgain = useContext(AskAgain);
+  // Installed for a protocol: once every installation ends well, the assistant is asked to propose it
+  const [after, setAfter] = useState<"" | "waiting" | "failed">("");
   const apply = () => void run(async () => {
     const result = await applyHelpAction({ action: "installplugin", projectId: 0, protocolId: "",
                                            fields: { pipNames: picked } });
     // The Plugins page's tasks follow them, as when installed from there
-    for (const task of result.installing ?? []) {
-      if (task.taskId) processing?.registerTask({ taskId: task.taskId, pipName: task.pipName, operation: "install" });
+    const tasks = (result.installing ?? []).flatMap((task) => task.taskId ? [{ ...task, taskId: task.taskId }] : []);
+    for (const task of tasks) {
+      processing?.registerTask({ taskId: task.taskId, pipName: task.pipName, operation: "install" });
+    }
+    const then = card.then;
+    if (then && askAgain && processing && tasks.length > 0) {
+      setAfter("waiting");
+      void Promise.all(tasks.map((task) => processing.waitForTask(task.taskId)))
+        .then((ends) => {
+          if (!ends.every((end) => String(end.status).toUpperCase() === "SUCCESS")) {
+            setAfter("failed");
+            return;
+          }
+          setAfter("");
+          askAgain(`The plugin is installed now: propose ${then.label} (${then.className})`
+                   + `${then.protocolId ? ` after protocol ${then.protocolId}` : ""} in project ${then.projectId}.`);
+        })
+        .catch(() => setAfter("failed"));
     }
   });
   return (
@@ -1225,6 +1249,12 @@ function PluginInstallCard({ card }: { card: HelpPluginInstallCard }) {
                done={`Installing ${picked.length === 1 ? "1 plugin" : `${picked.length} plugins`}: the Plugins page shows how it goes.`}
                applyText="Install" onApply={apply} onCancel={() => setState("cancelled")}
                disabled={picked.length === 0} />
+      {after === "waiting" && card.then && (
+        <div className={`mt-2 ${label}`}>When it is installed, the assistant goes on with {card.then.label}.</div>
+      )}
+      {after === "failed" && (
+        <div className="mt-2 text-red-700 dark:text-red-300">The installation did not end well: the Plugins page shows why.</div>
+      )}
       {state === "done" && !readOnly && (
         <button type="button" onClick={() => navigate("/plugins")}
                 className="mt-2 rounded-lg border border-gray-300 px-2.5 py-1 text-[13.5px] dark:border-gray-700">
@@ -2511,6 +2541,10 @@ export default function HelpChat() {
         : message)));
   }, [busy, focus.projectId, focus.protocolId, messages, conversationId, keep, mode]);
   const askQuick = useCallback((question: string) => ask(question), [ask]);
+  // For cards that ask later (after an installation): always the latest ask, with the latest messages
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const askFromCard = useCallback((question: string) => askRef.current(question), []);
 
   const tutor = mode === "tutor";
   const shortcuts: string[] = [];
@@ -2663,7 +2697,9 @@ export default function HelpChat() {
               if (message.error) return <HelpBubble key={message.id} tone="error">{message.error}</HelpBubble>;
               return message.answer ? (
                 <LatestAnswer.Provider key={message.id} value={message.id === lastAnswerId}>
-                  <Answer answer={message.answer} onAsk={askQuick} earlier={message.earlier} />
+                  <AskAgain.Provider value={askFromCard}>
+                    <Answer answer={message.answer} onAsk={askQuick} earlier={message.earlier} />
+                  </AskAgain.Provider>
                 </LatestAnswer.Provider>
               ) : null;
             })}

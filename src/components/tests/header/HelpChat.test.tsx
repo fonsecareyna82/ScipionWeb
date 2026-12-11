@@ -11,7 +11,9 @@ vi.mock("react-router-dom", async (original) => ({
   ...(await original<typeof import("react-router-dom")>()), useNavigate: () => navigateMock }));
 // The Plugins page's tasks: what the chat installs or uninstalls is followed there
 const registerTaskMock = vi.hoisted(() => vi.fn());
-vi.mock("@/hooks/useProcessingPlugins", () => ({ useOptionalProcessingPlugins: () => ({ registerTask: registerTaskMock }) }));
+const waitForTaskMock = vi.hoisted(() => vi.fn());
+vi.mock("@/hooks/useProcessingPlugins", () => ({
+  useOptionalProcessingPlugins: () => ({ registerTask: registerTaskMock, waitForTask: waitForTaskMock }) }));
 // Our file dialog: saving picks the folder /data/out with the name it proposes
 vi.mock("@/components/analyze/analyze-output-dialog", () => ({
   default: ({ outputName, protocolId, outputRaw, onClose }: any) => (
@@ -1034,6 +1036,41 @@ describe("HelpChat", () => {
     expect(registerTaskMock).toHaveBeenCalledWith({ taskId: "t1", pipName: "scipion-em-topaz", operation: "install" });
     fireEvent.click(screen.getByRole("button", { name: "Open the Plugins page" }));
     expect(navigateMock).toHaveBeenCalledWith("/plugins");
+  });
+
+  it("installs the plugin a protocol needs, then asks the assistant for the protocol", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, installing: [{ pipName: "scipion-em-sphire", taskId: "t3" }] });
+    waitForTaskMock.mockResolvedValue({ taskId: "t3", status: "SUCCESS" });
+    await proposal({ kind: "action", action: "installplugin", projectId: 0, protocolId: "", reason: "",
+                     found: [{ asked: "scipion-em-sphire", matches: [
+                               { pipName: "scipion-em-sphire", name: "sphire", summary: "crYOLO", version: "3.2.0", installed: false }] }],
+                     then: { projectId: 7, protocolId: "25", className: "ProtCryoloPicking", label: "cryolo picking" } });
+    helpMocks.askHelp.mockResolvedValue({ assistant: true, text: "Now the picking.", steps: [], cards: [] });
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    await screen.findByText("Now the picking.");
+    expect(waitForTaskMock).toHaveBeenCalledWith("t3");
+    expect(helpMocks.askHelp.mock.calls[helpMocks.askHelp.mock.calls.length - 1][0])
+      .toBe("The plugin is installed now: propose cryolo picking (ProtCryoloPicking) after protocol 25 in project 7.");
+  });
+
+  it("marks a protocol of a plugin that is not installed", async () => {
+    await proposal({ kind: "protocol", className: "ProtCryoloPicking", label: "cryolo picking",
+                     summary: "Picks particles with crYOLO.", help: "Picks particles with crYOLO.",
+                     installed: false, plugin: "scipion-em-sphire" });
+    expect(await screen.findByText("not installed yet")).toBeInTheDocument();
+  });
+
+  it("says when the installation for a protocol did not end well, without asking again", async () => {
+    helpMocks.applyHelpAction.mockResolvedValue({ ok: true, installing: [{ pipName: "scipion-em-sphire", taskId: "t4" }] });
+    waitForTaskMock.mockResolvedValue({ taskId: "t4", status: "FAILURE" });
+    await proposal({ kind: "action", action: "installplugin", projectId: 0, protocolId: "", reason: "",
+                     found: [{ asked: "scipion-em-sphire", matches: [
+                               { pipName: "scipion-em-sphire", name: "sphire", summary: "crYOLO", version: "3.2.0", installed: false }] }],
+                     then: { projectId: 7, protocolId: "", className: "ProtCryoloPicking", label: "cryolo picking" } });
+    const asked = helpMocks.askHelp.mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Install" }));
+    await screen.findByText("The installation did not end well: the Plugins page shows why.");
+    expect(helpMocks.askHelp.mock.calls.length).toBe(asked);
   });
 
   it("uninstalls a plugin only once its name is written", async () => {

@@ -21,7 +21,8 @@ export type HelpOutput = { name: string; type: string; what: string; size: numbe
 
 // The pieces of help an answer is made of: always real help texts, never written for the answer
 export type HelpCard =
-  | { kind: "protocol"; className: string; label: string; summary: string; help: string }
+  // installed false: a protocol of a plugin that is not installed yet (plugin: the one that brings it)
+  | { kind: "protocol"; className: string; label: string; summary: string; help: string; installed?: boolean; plugin?: string }
   | { kind: "param"; className: string; protocolLabel: string; name: string; label: string; help: string; section: string }
   | { kind: "guide"; area?: string; page: string; title: string; text: string; url: string }
   | {
@@ -215,6 +216,8 @@ export type HelpPluginMatch = { pipName: string; name: string; summary: string; 
 export type HelpPluginInstallCard = {
   kind: "action"; action: "installplugin"; projectId: number; protocolId: string;
   found: { asked: string; matches: HelpPluginMatch[] }[]; reason: string;
+  // The protocol it is installed for: once installed, the chat asks the assistant to propose it
+  then?: { projectId: number; protocolId: string; className: string; label: string };
 };
 
 // Uninstalling a plugin: what uses it; refused while its protocols run or other plugins need it
