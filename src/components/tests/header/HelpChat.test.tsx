@@ -818,6 +818,41 @@ describe("HelpChat", () => {
     vi.unstubAllGlobals();
   });
 
+  it("says where each value of the import comes from: said, or read from the microscope's metadata", async () => {
+    await proposal({ kind: "action", action: "newproject", projectId: 0, protocolId: "", label: "Krios", name: "Krios",
+                     folder: "/data/krios", importClass: "ProtImportMovies", importTitle: "import movies",
+                     pattern: "*.tif", count: 12, capped: false, examples: [],
+                     values: [{ name: "samplingRate", label: "Pixel size (Å)", value: 0.83, source: "read" },
+                              { name: "voltage", label: "Voltage (kV)", value: 200, source: "said" },
+                              { name: "dosePerFrame", label: "Dose per frame (e/Å²)", value: 0.875, source: "derived" }],
+                     missing: [], gainFile: "/data/krios/gain.gain", gainSource: "read", streaming: false, reason: "",
+                     metadata: { found: true, file: "movie_0001.tif.mdoc", format: "SerialEM MDOC", camera: "K3",
+                                 detector: null, warnings: ["ExposureDose is zero and was not used as the total dose."] },
+                     workflow: { templateId: "WH:SPA", templateName: "SPA streaming", importId: "1", streaming: null,
+                                 kept: [], steps: [{ id: "1", className: "ProtImportMovies", label: "import", keyStep: null, stop: true }] } });
+    expect(screen.getByText("0.83").closest("dd")).toHaveTextContent("(read from the metadata)");
+    expect(screen.getByText("200").closest("dd")).toHaveTextContent("(as you said)");
+    expect(screen.getByText("0.875").closest("dd")).toHaveTextContent("(worked out from the metadata)");
+    const note = screen.getByTestId("import-metadata");
+    expect(note).toHaveTextContent("Read from movie_0001.tif.mdoc (SerialEM MDOC, K3)");
+    expect(note).toHaveTextContent("ExposureDose is zero");
+    expect(screen.getByRole("button", { name: "Make and launch" })).toBeEnabled();
+  });
+
+  it("does not launch a workflow whose import lacks a value no one gives", async () => {
+    await proposal({ kind: "action", action: "newproject", projectId: 0, protocolId: "", label: "Krios", name: "Krios",
+                     folder: "/data/krios", importClass: "ProtImportMovies", importTitle: "import movies",
+                     pattern: "*.tif", count: 12, capped: false, examples: [], values: [],
+                     missing: ["Pixel size (Å)"], gainFile: null, streaming: false, reason: "",
+                     metadata: { found: false },
+                     workflow: { templateId: "WH:SPA", templateName: "SPA streaming", importId: "1", streaming: null,
+                                 kept: [], steps: [{ id: "1", className: "ProtImportMovies", label: "import", keyStep: null, stop: true }] } });
+    expect(screen.getByTestId("import-metadata")).toHaveTextContent("No microscope metadata");
+    expect(screen.getByRole("alert")).toHaveTextContent("cannot be launched without the pixel size (Å)");
+    expect(screen.getByRole("button", { name: "Make and launch" })).toBeDisabled();
+    expect(helpMocks.applyHelpAction).not.toHaveBeenCalled();
+  });
+
   it("watches a stream", async () => {
     helpMocks.applyHelpAction.mockResolvedValue({ ok: true, until: "2026-11-28T10:00:00+00:00" });
     await proposal({ kind: "action", action: "watch", projectId: 7, protocolId: "", label: "Krios 27", hours: 24,

@@ -998,6 +998,43 @@ function ManyCard({ card }: { card: HelpManyCard }) {
 
 /** A new project: empty, or with the import of the data said (saved, its form opens to review it). */
 /** What an import takes: its kind, folder, files found, values and gain. */
+const VALUE_SOURCES: Record<string, string> = { read: "read from the metadata", derived: "worked out from the metadata",
+  said: "as you said" };
+
+function SourceTag({ source }: { source?: string | null }) {
+  if (!source || !VALUE_SOURCES[source]) return null;
+  return <span className="ml-1.5 text-[13.5px] text-gray-500 dark:text-gray-400">({VALUE_SOURCES[source]})</span>;
+}
+
+/** What the microscope wrote beside the first file, or that there was nothing to read. */
+function MetadataNote({ card }: { card: HelpNewProjectCard | HelpAddImportCard }) {
+  const metadata = card.metadata;
+  if (!metadata) return null;
+  const label = "text-gray-600 dark:text-gray-400";
+  if (!metadata.found) {
+    return (
+      <div className={`mt-1.5 ${label}`} data-testid="import-metadata">
+        {metadata.error
+          ? `The metadata ${metadata.file ?? ""} could not be read (${metadata.error}): `
+          : "No microscope metadata (EPU XML or SerialEM MDOC) beside the files: "}
+        the values come only from what you said{card.missing.length ? "" : " or the template"}.
+      </div>
+    );
+  }
+  return (
+    <div className={`mt-1.5 ${label}`} data-testid="import-metadata">
+      Read from <span className="break-all font-mono text-[13.5px]">{metadata.file}</span>
+      {metadata.format ? ` (${metadata.format}${metadata.detector ? `, ${metadata.detector}` : metadata.camera
+        ? `, ${metadata.camera}` : ""})` : ""}. Check the values before launching.
+      {(metadata.warnings ?? []).length > 0 && (
+        <ul className="mt-1 list-disc pl-5 text-amber-800 dark:text-amber-200">
+          {(metadata.warnings ?? []).map((warning) => <li key={warning}>{warning}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function ImportDetails({ card }: { card: HelpNewProjectCard | HelpAddImportCard }) {
   const label = "text-gray-600 dark:text-gray-400";
   return (
@@ -1015,13 +1052,15 @@ function ImportDetails({ card }: { card: HelpNewProjectCard | HelpAddImportCard 
         )}
         {card.values.map((value) => (
           <div key={value.name} className="contents">
-            <dt className={label}>{value.label}</dt><dd>{value.value}</dd>
+            <dt className={label}>{value.label}</dt><dd>{value.value}<SourceTag source={value.source} /></dd>
           </div>
         ))}
         {card.gainFile && (
-          <><dt className={label}>Gain</dt><dd className="break-all font-mono text-[13.5px]">{card.gainFile}</dd></>
+          <><dt className={label}>Gain</dt><dd className="break-all"><span className="font-mono text-[13.5px]">
+            {card.gainFile}</span><SourceTag source={card.gainSource} /></dd></>
         )}
       </dl>
+      <MetadataNote card={card} />
       {card.examples.length > 0 && (
         <div className={`mt-1.5 ${label}`}>
           e.g. <span className="break-all font-mono text-[13.5px]">{card.examples.join(", ")}</span>
@@ -1396,8 +1435,17 @@ function NewProjectWorkflowCard({ card, workflow }: { card: HelpNewProjectCard;
           </a>
         </div>
       ) : (
-        <CardEnd state={state} error={error} done="Made: opening it…" applyText="Make and launch"
-                 onApply={apply} onCancel={() => setState("cancelled")} />
+        <>
+          {card.missing.length > 0 && (
+            <div className="mt-2 font-medium text-red-700 dark:text-red-300" role="alert">
+              It cannot be launched without the {card.missing.map((item) => item.charAt(0).toLowerCase() + item.slice(1))
+                .join(" and the ")}: neither you, the
+              data's metadata nor the template give it. Tell me the value.
+            </div>
+          )}
+          <CardEnd state={state} error={error} done="Made: opening it…" applyText="Make and launch"
+                   onApply={apply} onCancel={() => setState("cancelled")} disabled={card.missing.length > 0} />
+        </>
       )}
     </div>
   );

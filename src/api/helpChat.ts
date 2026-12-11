@@ -171,11 +171,19 @@ export type HelpManyCard = {
 
 // A new project importing the movies (or micrographs) of a folder; the import is saved for the user to review
 // (empty when importClass is null; folder and pattern only when the user gave a folder)
+export type HelpValueSource = "said" | "read" | "derived";
+export type HelpImportMetadata = { found: boolean; file?: string | null; format?: string | null; camera?: string | null;
+  detector?: string | null; warnings?: string[]; error?: string };
+
 export type HelpNewProjectCard = {
   kind: "action"; action: "newproject"; projectId: number; protocolId: string; label: string; name: string;
   importClass: string | null; importTitle: string | null; folder: string | null; pattern: string | null;
-  count: number | null; capped: boolean; examples: string[]; values: { name: string; label: string; value: number }[];
-  missing: string[]; gainFile: string | null; streaming: boolean; reason: string;
+  count: number | null; capped: boolean; examples: string[];
+  // source: said by the user, read from the microscope's metadata, or derived from other values there
+  values: { name: string; label: string; value: number; source?: HelpValueSource }[];
+  missing: string[]; gainFile: string | null; gainSource?: HelpValueSource | null; streaming: boolean; reason: string;
+  // What was read beside the first file (EPU XML, SerialEM MDOC); found false: nothing there to read
+  metadata?: HelpImportMetadata | null;
   // With a workflow template: its import takes what the card says, the rest (kept) as the template has it, and it
   // launches up to the ticked stops. streaming: what the user said (null: as the template has it)
   workflow?: { templateId: string; templateName: string; importId: string | null;
