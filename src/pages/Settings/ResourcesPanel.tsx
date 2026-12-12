@@ -5,10 +5,13 @@ import {
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { SectionHeader } from "./SettingsSection";
-import { Activity, Cpu, HardDrive, MemoryStick, RefreshCw } from "lucide-react";
+import { Activity, Cpu, HardDrive, MemoryStick, RefreshCw, Server } from "lucide-react";
 
 import { formatBytes } from "@/components/projects/ProjectOverviewPanel";
-import { getResources, type GpuUse, type Machine, type MachineGpu, type ResourceRun, type Resources } from "@/api/resources";
+import {
+    getResources, type GpuUse, type Machine, type MachineGpu, type Queue, type QueueJob, type QueueNode, type ResourceRun,
+    type Resources,
+} from "@/api/resources";
 import { formatHours } from "@/api/usage";
 import type { InstanceResources } from "@/services/ProjectService";
 import { useFacilityStyles, FACILITY_TEXT } from "@/pages/Facility/facilityStyles";
@@ -200,6 +203,121 @@ function MachineCard({ machine, seeAll, colors, server }: {
     );
 }
 
+/** How a node of the queue is, in words and color. */
+export function nodeState(node: QueueNode): { label: string; color: "success" | "primary" | "warning" | "error" } {
+    const state = node.state.toLowerCase();
+    if (/down|drain|fail|maint|reserved|not_responding|unknown/.test(state)) return { label: "Not available", color: "error" };
+    if (state.startsWith("alloc")) return { label: "Full", color: "warning" };
+    if (state.startsWith("mix")) return { label: "Partly in use", color: "primary" };
+    return { label: "Free", color: "success" };
+}
+
+/** What a job of the queue is, as the user may see it. */
+export function jobTitle(job: QueueJob): string {
+    const what = job.protocolLabel || job.protocolClassName || "A protocol";
+    const where = job.projectName ? ` in ${job.projectName}` : "";
+    return job.mine ? `Your ${what}${where}` : `${job.userName}: ${what}${where}`;
+}
+
+/** Where and how a job of the queue is. */
+export function jobLine(job: QueueJob, now: number = Date.now()): string {
+    const gpus = Object.entries(job.gpuIndexes ?? {});
+    const gpuText = gpus.length
+        ? gpus.map(([node, indexes]) => `GPU${indexes.length === 1 ? "" : "s"} ${indexes.join(", ")}${gpus.length > 1 ? ` on ${node}` : ""}`).join(" · ")
+        : job.gpus ? `${job.gpus} GPU${job.gpus === 1 ? "" : "s"}` : null;
+    const partition = job.partition ? `partition ${job.partition}` : null;
+    if (job.state === "running") {
+        return [`On ${job.nodes ?? "a node"}`, gpuText, partition, `job ${job.id}`, since(job.startedAt, now)]
+            .filter(Boolean).join(" · ");
+    }
+    const waits = job.reason ? `Waiting: ${job.reason}` : "Waiting";
+    return [waits, gpuText, partition, `job ${job.id}`, since(job.submittedAt, now)].filter(Boolean).join(" · ");
+}
+
+function QueueNodeCard({ node, colors }: { node: QueueNode; colors: Colors }) {
+    const state = nodeState(node);
+    return (
+        <Box data-testid={`queue-node-${node.name}`}
+             sx={{ p: 1.5, border: `1px solid ${colors.border}`, borderRadius: 2, minWidth: 0 }}>
+            <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
+                <Server size={16} style={{ flexShrink: 0 }} />
+                <Typography sx={{ fontSize: FACILITY_TEXT.itemTitle, fontWeight: 700, color: colors.text }}>
+                    {node.name}
+                </Typography>
+                <Typography noWrap sx={{ fontSize: FACILITY_TEXT.note, color: colors.muted, flex: 1, minWidth: 0 }}>
+                    {node.partitions.join(", ")}
+                </Typography>
+                <Chip size="small" variant="outlined" color={state.color} label={state.label}
+                      sx={{ fontSize: FACILITY_TEXT.badge }} />
+            </Stack>
+            <Stack spacing={0.9}>
+                {node.gpuTotal > 0 && (
+                    <Meter label="GPUs given" value={percent(node.gpuGiven, node.gpuTotal)} colors={colors}
+                           text={`${node.gpuGiven} of ${node.gpuTotal}`} />
+                )}
+                <Meter label="Cores given" value={percent(node.cpuGiven, node.cpuTotal)} colors={colors}
+                       text={`${node.cpuGiven ?? "?"} of ${node.cpuTotal ?? "?"}`} />
+                <Meter label="Memory given" value={percent(node.memoryGivenBytes, node.memoryTotalBytes)} colors={colors}
+                       text={`${formatBytes(node.memoryGivenBytes)} of ${formatBytes(node.memoryTotalBytes)}`} />
+                {state.color === "error" && node.reason && (
+                    <Typography sx={{ fontSize: FACILITY_TEXT.note, color: colors.muted }}>{node.reason}</Typography>
+                )}
+            </Stack>
+        </Box>
+    );
+}
+
+function QueueCard({ queue, seeAll, colors }: { queue: Queue; seeAll: boolean; colors: Colors }) {
+    const lineSx = { fontSize: FACILITY_TEXT.itemLine, color: colors.text };
+    const noteSx = { fontSize: FACILITY_TEXT.note, color: colors.muted };
+    const running = queue.jobs.filter((job) => job.state === "running");
+    const pending = queue.jobs.filter((job) => job.state !== "running");
+    const others = [
+        queue.othersRunning ? `${queue.othersRunning} running` : null,
+        queue.othersPending ? `${queue.othersPending} waiting` : null,
+    ].filter(Boolean).join(" and ");
+    const jobRow = (job: QueueJob) => (
+        <Box key={job.id} data-testid={`queue-job-${job.id}`}>
+            <Typography sx={lineSx}>
+                {job.projectId != null ? (
+                    <Link to={`/project/load/${job.projectId}`} style={{ color: "inherit" }}>{jobTitle(job)}</Link>
+                ) : jobTitle(job)}
+            </Typography>
+            <Typography sx={noteSx}>{jobLine(job)}</Typography>
+        </Box>
+    );
+    return (
+        <Paper variant="outlined" data-testid="queue"
+               sx={{ p: 2, borderRadius: 2, bgcolor: "transparent", borderColor: colors.border, color: colors.text }}>
+            <MachineHeader name={`Queue (${queue.system})`} runs={null} main={false} colors={colors}
+                           facts={["What the queue gave to jobs; how much they use it is known only on machines with a worker"]} />
+            {queue.error ? (
+                <Alert severity="warning">The queue did not answer.</Alert>
+            ) : (
+                <Stack spacing={1.75}>
+                    {queue.nodes.length > 0 && (
+                        <Box sx={{ display: "grid", gap: 1.5,
+                                   gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)", lg: "repeat(3, 1fr)" } }}>
+                            {queue.nodes.map((node) => <QueueNodeCard key={node.name} node={node} colors={colors} />)}
+                        </Box>
+                    )}
+                    <Stack spacing={1}>
+                        <Typography sx={{ ...lineSx, fontWeight: 700 }}>
+                            {seeAll ? "Protocols in the queue" : "Your protocols in the queue"}
+                        </Typography>
+                        {queue.jobs.length === 0 && (
+                            <Typography sx={noteSx}>{seeAll ? "No protocol is in the queue now." : "None of yours is in the queue now."}</Typography>
+                        )}
+                        {running.map(jobRow)}
+                        {pending.map(jobRow)}
+                        {others && <Typography sx={noteSx}>Other jobs in the queue: {others}.</Typography>}
+                    </Stack>
+                </Stack>
+            )}
+        </Paper>
+    );
+}
+
 function Section({ title, children, colors }: { title: string; children: React.ReactNode; colors: Colors }) {
     return (
         <Stack spacing={1}>
@@ -299,6 +417,11 @@ export default function ResourcesPanel({ server = null }: { server?: InstanceRes
                                     </Paper>
                                 )}
                             </Stack>
+
+                            {(data.queues ?? []).map((queue) => (
+                                <QueueCard key={queue.reportedBy ?? queue.system} queue={queue} seeAll={data.seeAll}
+                                           colors={colors} />
+                            ))}
 
                             <Section title={data.seeAll ? "Running now" : "Your runs now"} colors={colors}>
                                 {mine.length === 0 && (

@@ -69,6 +69,51 @@ export type WaitingProtocol = {
   reason: string;
 };
 
+// A node of the queue, with what the queue has given to jobs (not how much they use it)
+export type QueueNode = {
+  name: string;
+  state: string;
+  partitions: string[];
+  cpuTotal: number | null;
+  cpuGiven: number | null;
+  memoryTotalBytes: number | null;
+  memoryGivenBytes: number | null;
+  gpuTotal: number;
+  gpuGiven: number;
+  reason: string | null;
+};
+
+// A job a protocol sent to the queue (only the ones the user may see)
+export type QueueJob = {
+  id: string;
+  state: "running" | "pending" | string;
+  reason: string | null;
+  partition: string | null;
+  nodes: string | null;
+  gpus: number;
+  gpuIndexes: Record<string, string[]>;
+  cores: number | null;
+  startedAt: string | null;
+  submittedAt: string | null;
+  mine: boolean;
+  userName: string;
+  projectId: number | null;
+  projectName: string | null;
+  protocolId: string | null;
+  protocolClassName: string | null;
+  protocolLabel: string | null;
+};
+
+export type Queue = {
+  system: string;
+  error: string | null;
+  reportedBy: string | null;
+  nodes: QueueNode[];
+  jobs: QueueJob[];
+  othersRunning: number;
+  othersPending: number;
+};
+
 export type Resources = {
   available: boolean;
   error: string | null;
@@ -76,6 +121,7 @@ export type Resources = {
   machines: Machine[];
   runs: ResourceRun[];
   waiting: WaitingProtocol[];
+  queues?: Queue[];
 };
 
 export async function getResources(): Promise<Resources> {
