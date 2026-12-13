@@ -49,6 +49,7 @@ const ACTION_LABELS: Record<string, string> = {
     "auth.signUp": "Signed up",
     "auth.passwordChanged": "Changed their password",
     "users.updated": "Changed an account",
+    "users.passwordSet": "Gave an account a new password",
     "roles.created": "Created a role",
     "roles.updated": "Changed a role",
     "roles.deleted": "Deleted a role",

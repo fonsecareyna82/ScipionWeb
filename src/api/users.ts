@@ -101,3 +101,13 @@ export async function deleteAdminUser(userId: number, confirmEmail: string): Pro
   if (!response.ok) throw await buildApiError(response, "Failed to delete the account");
   return readPayload(response);
 }
+
+/** Give the account a new password (when its owner forgot it). */
+export async function setAdminUserPassword(userId: number, password: string): Promise<{ message: string }> {
+  const response = await fetchWithAuth(`${BASE_URL}/users/admin/${userId}/password`, {
+    method: "PUT",
+    body: JSON.stringify({ password }),
+  });
+  if (!response.ok) throw await buildApiError(response, "Failed to set the new password");
+  return readPayload(response);
+}

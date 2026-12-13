@@ -6,6 +6,7 @@ import {
     deleteAdminUser,
     listAdminUsers,
     previewUserDeletion,
+    setAdminUserPassword,
     updateAdminUser,
 } from "@/api/users";
 
@@ -14,6 +15,7 @@ vi.mock("@/api/users", () => ({
     updateAdminUser: vi.fn(),
     previewUserDeletion: vi.fn(),
     deleteAdminUser: vi.fn(),
+    setAdminUserPassword: vi.fn(),
 }));
 
 vi.mock("@/api/access", () => ({
@@ -191,6 +193,33 @@ describe("UserManagementPanel", () => {
 
         await screen.findByText("admin@example.com");
         expect(screen.queryByText(/not active/)).not.toBeInTheDocument();
+    });
+
+    it("gives another account a new password once it is good and typed twice, never one's own", async () => {
+        vi.mocked(setAdminUserPassword).mockResolvedValue({ message: "ok" });
+        renderPanel();
+        await screen.findByText("user@example.com");
+
+        expect(screen.queryByRole("button", { name: "New password for admin@example.com" })).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "New password for user@example.com" }));
+
+        const dialog = await screen.findByRole("dialog");
+        const confirm = within(dialog).getByRole("button", { name: "Set the password" });
+        fireEvent.change(within(dialog).getByLabelText("New password"), { target: { value: "onlyletters" } });
+        expect(within(dialog).getByText("At least one letter and one number.")).toBeInTheDocument();
+        expect(confirm).toBeDisabled();
+
+        fireEvent.change(within(dialog).getByLabelText("New password"), { target: { value: "newpass123" } });
+        fireEvent.change(within(dialog).getByLabelText("Again"), { target: { value: "newpass124" } });
+        expect(within(dialog).getByText("The two passwords are different.")).toBeInTheDocument();
+        expect(confirm).toBeDisabled();
+
+        fireEvent.change(within(dialog).getByLabelText("Again"), { target: { value: "newpass123" } });
+        expect(confirm).toBeEnabled();
+        fireEvent.click(confirm);
+
+        await waitFor(() => expect(setAdminUserPassword).toHaveBeenCalledWith(2, "newpass123"));
+        await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     });
 
     it("deletes an account with its projects once its address is typed, never one's own", async () => {

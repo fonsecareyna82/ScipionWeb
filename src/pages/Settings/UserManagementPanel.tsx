@@ -24,7 +24,7 @@ import {
     Typography,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { CircleCheck, CircleDashed, FolderKanban, RefreshCw, Search, Trash2, UserCheck, UserCog, UserX, Users } from "lucide-react";
+import { CircleCheck, CircleDashed, FolderKanban, KeyRound, RefreshCw, Search, Trash2, UserCheck, UserCog, UserX, Users } from "lucide-react";
 import toast from "react-hot-toast";
 
 import {
@@ -32,6 +32,7 @@ import {
     updateAdminUser,
     deleteAdminUser,
     previewUserDeletion,
+    setAdminUserPassword,
     type UserDeletionPreview,
     type AdminUser,
     type AdminUserPatch,
@@ -85,6 +86,7 @@ export default function UserManagementPanel({ currentUserId }: UserManagementPan
     const [roles, setRoles] = useState<Role[]>([]);
     const [groups, setGroups] = useState<{ id: number; name: string }[]>([]);
     const [deleting, setDeleting] = useState<AdminUser | null>(null);
+    const [passwordFor, setPasswordFor] = useState<AdminUser | null>(null);
 
     const loadUsers = useCallback(async () => {
         setLoading(true);
@@ -348,7 +350,15 @@ export default function UserManagementPanel({ currentUserId }: UserManagementPan
                                                     </Tooltip>
                                                 </TableCell>
 
-                                                <TableCell sx={{ ...cellSx, width: 48 }} align="right">
+                                                <TableCell sx={{ ...cellSx, width: 88, whiteSpace: "nowrap" }} align="right">
+                                                    {!isCurrentUser && (
+                                                        <Tooltip arrow title="Give a new password (when its owner forgot it)">
+                                                            <IconButton size="small" aria-label={`New password for ${user.email}`}
+                                                                        disabled={updating} onClick={() => setPasswordFor(user)}>
+                                                                <KeyRound size={16} color={colors.muted} />
+                                                            </IconButton>
+                                                        </Tooltip>
+                                                    )}
                                                     {!isCurrentUser && (
                                                         <Tooltip arrow title="Delete the account, with its projects">
                                                             <IconButton size="small" aria-label={`Delete ${user.email}`}
@@ -367,6 +377,11 @@ export default function UserManagementPanel({ currentUserId }: UserManagementPan
                     )}
                 </Stack>
             </SettingsSection>
+
+            {passwordFor && (
+                <SetPasswordDialog user={passwordFor} fieldSx={fieldSx} actionButtonSx={actionButtonSx} colors={colors}
+                                   onClose={() => setPasswordFor(null)} />
+            )}
 
             {deleting && (
                 <DeleteUserDialog user={deleting} fieldSx={fieldSx} actionButtonSx={actionButtonSx}
@@ -389,6 +404,70 @@ function formatBytes(bytes: number | null | undefined): string {
 }
 
 /** Deleting an account: what goes with it is listed first, and its address is typed to confirm. */
+/** What is wrong with a new password, or "" when it is good (the API asks the same). */
+export function passwordProblem(password: string, again: string): string {
+    if (password.length < 8) return "At least 8 characters.";
+    if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password)) return "At least one letter and one number.";
+    if (again && again !== password) return "The two passwords are different.";
+    return "";
+}
+
+function SetPasswordDialog({ user, fieldSx, actionButtonSx, colors, onClose }: {
+    user: AdminUser;
+    fieldSx: any;
+    actionButtonSx?: any;
+    colors: { border: string; text: string; muted: string };
+    onClose: () => void;
+}) {
+    const [password, setPassword] = useState("");
+    const [again, setAgain] = useState("");
+    const [busy, setBusy] = useState(false);
+    const name = fullName(user) || user.email;
+    const problem = password ? passwordProblem(password, again) : "";
+    const ready = Boolean(password) && !problem && again === password;
+
+    const save = async () => {
+        setBusy(true);
+        try {
+            await setAdminUserPassword(user.id, password);
+            toast.success(`New password set for ${user.email}. Tell them, and ask them to change it after signing in.`,
+                          { duration: 8000 });
+            onClose();
+        } catch (e: any) {
+            toast.error(String(e?.message || "Failed to set the new password"));
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    return (
+        <SettingsDialog
+            title="Give a new password"
+            description={`For ${name}. The old password stops working.`}
+            icon={<KeyRound size={20} />}
+            confirmLabel="Set the password"
+            busyLabel="Saving…"
+            busy={busy}
+            confirmDisabled={!ready}
+            maxWidth="xs"
+            actionButtonSx={actionButtonSx ?? ROUNDED_BUTTON_SX}
+            closeButton
+            onConfirm={() => void save()}
+            onClose={onClose}
+        >
+            <Stack spacing={1.5} component="form" autoComplete="off" onSubmit={(e) => { e.preventDefault(); if (ready) void save(); }}>
+                <TextField sx={fieldSx} size="small" fullWidth type="password" label="New password" value={password}
+                           autoComplete="new-password" autoFocus onChange={(e) => setPassword(e.target.value)} />
+                <TextField sx={fieldSx} size="small" fullWidth type="password" label="Again" value={again}
+                           autoComplete="new-password" onChange={(e) => setAgain(e.target.value)}
+                           helperText={problem || (ready ? "They match." : "At least 8 characters, with a letter and a number.")}
+                           FormHelperTextProps={{ sx: { fontSize: 13.5, color: problem ? "#dc2626" : ready ? "#16a34a" : colors.muted } }} />
+                <button type="submit" hidden />
+            </Stack>
+        </SettingsDialog>
+    );
+}
+
 function DeleteUserDialog({ user, fieldSx, actionButtonSx, colors, onClose, onDeleted }: {
     user: AdminUser;
     fieldSx: any;
