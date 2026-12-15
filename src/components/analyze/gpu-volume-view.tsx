@@ -716,11 +716,20 @@ export default function GpuVolumeView({
     camera.position.set(1.8, 1.2, 1.8);
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: true,
-      alpha: true,
-      powerPreference: "high-performance",
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        alpha: true,
+        powerPreference: "high-performance",
+      });
+    } catch (error: any) {
+      // The browser would not give the view the graphics card
+      sceneRef.current = null;
+      cameraRef.current = null;
+      onErrorRef.current?.(error?.message || "Error creating WebGL context.");
+      return;
+    }
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     rendererRef.current = renderer;

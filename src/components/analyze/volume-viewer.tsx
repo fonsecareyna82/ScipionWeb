@@ -36,6 +36,7 @@ import useLiveSurfaces from "./use-live-surfaces";
 import { downloadBlob, imageFileName, type VolumeImageCapture } from "./volume-image-export";
 import type { SurfaceGrid } from "./surface-nets";
 import GpuVolumeView, { type VolumeRayMode } from "./gpu-volume-view";
+import { View3dError } from "./view3d-error";
 import { useClippingSliceImages } from "./use-clipping-slice-images";
 import { HelpContent, type HelpEntry } from "./viewer-help";
 import useVolumeRegions from "./use-volume-regions";
@@ -3159,15 +3160,8 @@ export default function VolumeViewer({
                   onError={handleMeshError}
                   active={active && viewMode === "map3d"}
                 />
-              ) : usesSurfaceMesh3d && gpuError ? (
-                <Typography variant="body2" color="error">
-                  {gpuError}
-                </Typography>
-
               ) : gpuError ? (
-                <Typography variant="body2" color="error">
-                  {gpuError}
-                </Typography>
+                <View3dError message={gpuError} onShowSlices={() => setViewMode("slices")} />
               ) : (
                 <Typography variant="body2" color="text.secondary">
                   3D data is not available for this tomogram.
