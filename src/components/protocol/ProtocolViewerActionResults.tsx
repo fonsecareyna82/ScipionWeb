@@ -327,7 +327,7 @@ function ResultItem({ item, onOpen, onOpenImage, onOpenPlot }: ResultItemProps) 
     case "unsupported":
       return (
         <Alert severity="info" variant="outlined" sx={{ fontSize: 14, bgcolor: "var(--app-n-0)" }}>
-          {unsupportedViewReason(item.reason)}
+          {unsupportedViewReason(item.reason, item.detail)}
         </Alert>
       );
     default:

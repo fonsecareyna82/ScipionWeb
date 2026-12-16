@@ -230,3 +230,23 @@ describe(
     );
   },
 );
+describe("Scipion protocol conditions with lists", () => {
+  const check = (condition: string, values: Record<string, any>) =>
+    evaluateScipionCondition(condition, resolver(values));
+
+  it("shows a field whose value is one of a list (origin in [1, 3])", () => {
+    expect([0, 1, 2, 3, 4].map((origin) => check("origin in [1, 3]", { origin })))
+      .toEqual([false, true, false, true, false]);
+    expect(check("origin not in [1, 3]", { origin: 2 })).toBe(true);
+    expect(check("not origin in [1, 3]", { origin: 1 })).toBe(false);
+  });
+
+  it("reads tuples, text and combined conditions", () => {
+    expect(check("mode in (0, 2) and doCTF", { mode: 2, doCTF: true })).toBe(true);
+    expect(check("mode in (5,)", { mode: 5 })).toBe(true);
+    expect(check("name in ['relion', 'xmipp']", { name: "xmipp" })).toBe(true);
+    expect(check("'tomo' in name", { name: "reliontomo" })).toBe(true);
+    expect(check("origin in []", { origin: 1 })).toBe(false);
+    expect(check("(origin == 1)", { origin: 1 })).toBe(true);
+  });
+});

@@ -278,8 +278,10 @@ export function describeViewerActionItems(items: unknown, messages: unknown) {
 }
 
 /** Human explanation for Views that have no web counterpart yet. */
-export function unsupportedViewReason(reason: string): string {
+export function unsupportedViewReason(reason: string, detail = ""): string {
   switch (reason) {
+    case "program_missing":
+      return `${detail || "The program it opens"} is not installed on the server, so it cannot be opened.`;
     case "desktop_command": return "Opens an external desktop program, which needs a screen on the server.";
     case "desktop_picker": return "Opens the interactive desktop particle picker.";
     case "file_outside_project": return "The file is outside the project folder.";

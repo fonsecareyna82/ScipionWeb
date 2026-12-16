@@ -14,6 +14,9 @@ type TokenKind =
   | "operator"
   | "lparen"
   | "rparen"
+  | "lbracket"
+  | "rbracket"
+  | "comma"
   | "eof";
 
 type Token = {
@@ -45,6 +48,16 @@ function tokenize(expression: string): Token[] {
     if (current === ")") {
       tokens.push({
         kind: "rparen",
+        value: current,
+      });
+      index += 1;
+      continue;
+    }
+
+    // Lists and tuples, as in "origin in [1, 3]"
+    if (current === "[" || current === "]" || current === ",") {
+      tokens.push({
+        kind: current === "[" ? "lbracket" : current === "]" ? "rbracket" : "comma",
         value: current,
       });
       index += 1;
@@ -118,7 +131,8 @@ function tokenize(expression: string): Token[] {
         value === "and" ||
         value === "or" ||
         value === "not" ||
-        value === "is"
+        value === "is" ||
+        value === "in"
       ) {
         tokens.push({
           kind: "operator",
@@ -281,6 +295,22 @@ function pythonEquals(
   return left === right;
 }
 
+/** Python's "x in y": an item of a list or tuple, or a part of a text. */
+function pythonContains(
+  container: any,
+  item: any,
+): boolean {
+  if (Array.isArray(container)) {
+    return container.some((element) => pythonEquals(item, element));
+  }
+
+  if (typeof container === "string") {
+    return container.includes(String(item));
+  }
+
+  throw new Error("Unsupported container in condition");
+}
+
 function pythonCompare(
   left: any,
   right: any,
@@ -440,6 +470,31 @@ class ConditionParser {
         break;
       }
 
+      const next = this.tokens[this.index + 1];
+      const notIn =
+        token.value === "not" &&
+        next?.kind === "operator" &&
+        next.value === "in";
+
+      if (token.value === "in" || notIn) {
+        this.advance();
+        if (notIn) this.advance();
+
+        const right =
+          this.parsePrimary();
+
+        const contained =
+          pythonContains(right, left);
+
+        result =
+          result &&
+          (notIn ? !contained : contained);
+
+        left = right;
+        compared = true;
+        continue;
+      }
+
       if (token.value === "is") {
         this.advance();
 
@@ -500,11 +555,40 @@ class ConditionParser {
       : left;
   }
 
+  /** The remaining ", item" of a list or tuple, and its closing token. */
+  private parseItemsUntil(closing: TokenKind): any[] {
+    const items: any[] = [];
+
+    while (this.peek().kind === "comma") {
+      this.advance();
+      if (this.peek().kind === closing) break;
+      items.push(this.parseOr());
+    }
+
+    if (this.peek().kind !== closing) {
+      throw new Error("Missing closing bracket");
+    }
+
+    this.advance();
+    return items;
+  }
+
   private parsePrimary(): any {
     const token = this.advance();
 
     if (token.kind === "lparen") {
+      if (this.peek().kind === "rparen") {
+        this.advance();
+        return [];
+      }
+
       const value = this.parseOr();
+
+      // A tuple, as in "x in (1, 2)"
+      if (this.peek().kind === "comma") {
+        const items = [value, ...this.parseItemsUntil("rparen")];
+        return items;
+      }
 
       if (
         this.peek().kind !== "rparen"
@@ -516,6 +600,15 @@ class ConditionParser {
 
       this.advance();
       return value;
+    }
+
+    if (token.kind === "lbracket") {
+      if (this.peek().kind === "rbracket") {
+        this.advance();
+        return [];
+      }
+
+      return [this.parseOr(), ...this.parseItemsUntil("rbracket")];
     }
 
     if (token.kind === "number") {
