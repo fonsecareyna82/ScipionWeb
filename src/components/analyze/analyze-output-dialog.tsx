@@ -49,6 +49,7 @@ import Coords2dViewer, { type Coords2dDataSource } from "./coords2d-viewer";
 import IntegratedTomographyViewer from "./integrated-tomography-viewer";
 import FscViewer from "./fsc-viewer";
 import CtfViewer from "./ctf-viewer";
+import ExternalViewersBar from "./ExternalViewersBar";
 
 type AnalyzeOutputRef = { paramClass: string; value: string; info: string };
 
@@ -584,7 +585,8 @@ function AnalyzeOutputDialog({ open, onClose, projectId, protocolId, protocolLab
     }
 
     if (isSetOfMetadataKind(pointerClass)) {
-      return <MetadataViewer projectId={projectIdNum} protocolId={protocolIdNum} outputName={outputName} outputClassName={pointerClass} onClose={onClose} />;
+      return <MetadataViewer projectId={projectIdNum} protocolId={protocolIdNum} outputName={outputName} outputClassName={pointerClass}
+        onClose={onClose} showSetViewers />;
     }
 
     if (isSetOfFSCsKind(pointerClass)) {
@@ -599,6 +601,10 @@ function AnalyzeOutputDialog({ open, onClose, projectId, protocolId, protocolLab
           Class: <code>{pointerClass || "(unknown)"}</code><br />
           ParamClass: <code>{outputRef.paramClass || "(unknown)"}</code>
         </Typography>
+        {/* Its dedicated viewers (those with a form), when its plugin has them */}
+        <Box sx={{ mt: 1.5 }}>
+          <ExternalViewersBar projectId={projectIdNum} protocolId={protocolIdNum} outputName={outputName} formViewersOnly />
+        </Box>
       </Box>
     );
   }, [pointerClass, outputName, projectIdNum, protocolIdNum, protocolLabel, outputRef.paramClass, onClose, fileInitialTable, coords2dSource, displayName]);

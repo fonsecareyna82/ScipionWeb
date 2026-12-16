@@ -77,6 +77,7 @@ import { useMetadataGalleryRows, getGalleryLayout } from "./use-metadata-gallery
 import { metadataScanWindows } from "./metadata-scan-windows";
 
 import { ImagePreviewDialog, type ImagePreviewSource } from "./image-preview-dialog";
+import ExternalViewersBar from "./ExternalViewersBar";
 
 
 type MetadataViewerProps = {
@@ -88,6 +89,8 @@ type MetadataViewerProps = {
   outputClassName?: string;
   /** Table (or block) to open first, matched by name or alias. */
   initialTable?: string | null;
+  /** The output is a Set of the project: offer its dedicated viewers (those with a form). */
+  showSetViewers?: boolean;
 };
 
 type ViewMode = "table" | "gallery";
@@ -3563,7 +3566,8 @@ function ColumnsDialog({
 
 /* ======================= Main component ======================= */
 
-export function MetadataViewer({ projectId, protocolId, outputName, outputClassName, onClose, embedded = false, initialTable = null }: MetadataViewerProps) {
+export function MetadataViewer({ projectId, protocolId, outputName, outputClassName, onClose, embedded = false, initialTable = null,
+  showSetViewers = false }: MetadataViewerProps) {
   const isMountedRef = useIsMountedRef();
   const svcRef = useProjectServiceRef();
 
@@ -5610,6 +5614,10 @@ export function MetadataViewer({ projectId, protocolId, outputName, outputClassN
 
 
         </Box>
+
+        {showSetViewers && (
+          <ExternalViewersBar projectId={projectId} protocolId={protocolId} outputName={outputName} formViewersOnly />
+        )}
 
         <Box
           className="mr-2"

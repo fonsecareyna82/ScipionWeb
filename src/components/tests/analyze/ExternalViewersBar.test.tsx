@@ -156,4 +156,23 @@ describe("ExternalViewersBar", () => {
     expect((await screen.findByTestId("viewer-form")).textContent).toBe("chem.viewers:AtomStructViewer|outputAtomStructs|2");
     expect(svc.launchExternalViewer).not.toHaveBeenCalled();
   });
+
+  it("shows only the viewers with a form when asked, and nothing when there are none", async () => {
+    svc.listExternalViewers.mockResolvedValue([
+      { id: "data", label: "Bioinformatics data", available: true },
+      { id: "smallmols", label: "Viewer small molecules", available: true, formViewerId: "chem.viewers:SmallMoleculesViewer" },
+    ]);
+    const { unmount } = render(
+      <ExternalViewersBar projectId={7} protocolId={301} outputName="outputSmallMolecules" loadDelayMs={0} formViewersOnly />);
+
+    expect(await screen.findByRole("button", { name: /Viewer small molecules/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Bioinformatics data/ })).not.toBeInTheDocument();
+    unmount();
+
+    svc.listExternalViewers.mockResolvedValue([{ id: "data", label: "Bioinformatics data", available: true }]);
+    const { container } = render(
+      <ExternalViewersBar projectId={7} protocolId={302} outputName="outputSequences" loadDelayMs={0} formViewersOnly />);
+    await waitFor(() => expect(svc.listExternalViewers.mock.calls.some((call: any[]) => call[1] === 302)).toBe(true));
+    expect(container).toBeEmptyDOMElement();
+  });
 });

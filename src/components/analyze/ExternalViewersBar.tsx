@@ -26,6 +26,8 @@ type ExternalViewersBarProps = {
   objectKind?: string;
   disabled?: boolean;
   loadDelayMs?: number;
+  /** Only the viewers that have a form (e.g. a Set's dedicated viewers), shown once known. */
+  formViewersOnly?: boolean;
 };
 
 const externalViewersCache = new Map<string, ExternalViewerDescriptor[]>();
@@ -80,6 +82,7 @@ export default function ExternalViewersBar({
   objectKind,
   disabled = false,
   loadDelayMs = 600,
+  formViewersOnly = false,
 }: ExternalViewersBarProps) {
   const svc = useProjectService();
 
@@ -229,7 +232,9 @@ export default function ExternalViewersBar({
     }
   };
 
-  if (!loading && viewers.length === 0) {
+  const shownViewers = formViewersOnly ? viewers.filter((viewer) => viewer.formViewerId) : viewers;
+
+  if ((!loading || formViewersOnly) && shownViewers.length === 0) {
     return null;
   }
 
@@ -247,7 +252,7 @@ export default function ExternalViewersBar({
       {loading ? (
         <CircularProgress size={16} />
       ) : (
-        viewers.map((viewer) => {
+        shownViewers.map((viewer) => {
           const isLaunching = launchingViewerId === viewer.id;
           const isDisabled = disabled || !viewer.available || isLaunching;
 
