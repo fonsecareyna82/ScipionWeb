@@ -6,7 +6,8 @@ import {
   TextField, Tooltip, Typography,
 } from "@mui/material";
 import { ExternalLink, Eye, Info, Monitor, SlidersHorizontal, Wand2 } from "lucide-react";
-import type { ProjectService, ProtocolViewerActionValues } from "@/services/ProjectService";
+import type { ProjectService, ProtocolViewerActionValues, ProtocolViewerTarget } from "@/services/ProjectService";
+import { remoteDisplaysAvailable, showRemoteDisplay } from "@/api/remoteDisplays";
 import { describeProtocolViewerRuntimePreview, validRuntimeViewerId, type RuntimeViewerPreview } from "@/utils/protocol_viewer_runtime_preview";
 import { evaluateViewerCondition, initialViewerLocalValues, localViewerFieldValue } from "@/utils/protocol_viewer_reactive_form";
 import {
@@ -28,6 +29,8 @@ type Props = {
   viewerId: string;
   viewerName?: string;
   protocolLabel?: string;
+  /** The output (or its item) a viewer of objects shows, instead of the protocol. */
+  target?: ProtocolViewerTarget;
 };
 
 type State =
@@ -48,8 +51,17 @@ const ACTION_ERRORS: Record<string, string> = {
   worker_timeout: "The viewer took too long to answer.",
 };
 
-export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, protocolId, viewerId, viewerName, protocolLabel = "" }: Props) {
-  const scope = `${projectId}/${protocolId}/${viewerId}`;
+export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, protocolId, viewerId, viewerName, protocolLabel = "", target }: Props) {
+  const targetOutput = target?.outputName ?? "";
+  const targetItem = target?.itemId ?? "";
+  const scope = `${projectId}/${protocolId}/${viewerId}/${targetOutput}/${targetItem}`;
+  // A browser on another computer sees the programs the viewer opens in a window of the web
+  const [inBrowser, setInBrowser] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void remoteDisplaysAvailable().then((available) => { if (!cancelled) setInBrowser(available); });
+    return () => { cancelled = true; };
+  }, []);
   const [state, setState] = useState<State>({ status: "loading", scope });
   const [action, setAction] = useState<ActionState>({ status: "idle" });
   const actionController = useRef<AbortController | null>(null);
@@ -66,7 +78,8 @@ export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, 
     const controller = new AbortController();
     setState({ status: "loading", scope });
     setAction({ status: "idle" });
-    service.fetchProtocolViewerRuntimePreview(projectId, protocolId, viewerId, { signal: controller.signal })
+    const viewed = targetOutput ? { outputName: targetOutput, itemId: targetItem || null } : undefined;
+    service.fetchProtocolViewerRuntimePreview(projectId, protocolId, viewerId, { signal: controller.signal, target: viewed })
       .then(response => {
         if (controller.signal.aborted) return;
         const preview = describeProtocolViewerRuntimePreview(response, { projectId, protocolId, viewerId });
@@ -77,7 +90,7 @@ export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, 
       controller.abort();
       actionController.current?.abort();
     };
-  }, [scope, service, projectId, protocolId, viewerId]);
+  }, [scope, service, projectId, protocolId, viewerId, targetOutput, targetItem]);
 
   const runAction = async (name: string, values: ProtocolViewerActionValues) => {
     if (typeof service.runProtocolViewerAction !== "function") return;
@@ -86,9 +99,11 @@ export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, 
     actionController.current = controller;
     setAction({ status: "running", action: name });
     try {
+      const viewed = targetOutput ? { outputName: targetOutput, itemId: targetItem || null } : undefined;
       const response = await service.runProtocolViewerAction(
-        projectId, protocolId, viewerId, name, values, { signal: controller.signal });
+        projectId, protocolId, viewerId, name, values, { signal: controller.signal, target: viewed, inBrowser });
       if (controller.signal.aborted) return;
+      if (response?.display) showRemoteDisplay(response.display);
       const result = describeViewerActionResult(response, { projectId, protocolId, viewerId, action: name });
       runCounter.current += 1;
       setAction(result ? { status: "done", result, run: runCounter.current }

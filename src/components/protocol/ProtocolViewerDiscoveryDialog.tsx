@@ -5,8 +5,9 @@ import { Box, Button, CircularProgress, Dialog, IconButton, Paper, Tooltip, Typo
 import { AlertTriangle, BarChart3, ChevronRight, Eye, Info, LayoutList, X } from "lucide-react";
 import { useProjectService } from "@/ProjectServiceContext";
 import ProtocolViewerRuntimePreviewPanel from "./ProtocolViewerRuntimePreviewPanel";
+import FloatingWindow from "@/components/ui/floating-window/FloatingWindow";
 import { openableProtocolViewers, validRuntimeViewerId } from "@/utils/protocol_viewer_runtime_preview";
-import type { ProtocolViewerCandidate } from "@/services/ProjectService";
+import type { ProtocolViewerCandidate, ProtocolViewerTarget } from "@/services/ProjectService";
 import { describeProtocolViewerPreview } from "@/utils/protocol_viewer_preview";
 
 type Props = {
@@ -15,6 +16,8 @@ type Props = {
   projectId: number | string | null;
   protocolId: number | string | null;
   protocolLabel?: string;
+  /** One viewer of an output (e.g. an atomic structure), opened with its form instead of the protocol's viewers. */
+  objectViewer?: { viewerId: string; label: string; target: ProtocolViewerTarget };
 };
 
 const HEADER_BG = "#333d49";
@@ -36,7 +39,7 @@ function viewerAccessibleName(viewer: ProtocolViewerCandidate): string {
   return viewerDisplayName(viewer);
 }
 
-export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId, protocolId, protocolLabel }: Props) {
+export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId, protocolId, protocolLabel, objectViewer }: Props) {
   const service = useProjectService();
   const [viewers, setViewers] = useState<ProtocolViewerCandidate[]>([]);
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -46,7 +49,7 @@ export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId
   const [runtimePreviewAvailable, setRuntimePreviewAvailable] = useState(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || objectViewer) return;
     let cancelled = false;
     setViewers([]);
     setExpanded(null);
@@ -78,14 +81,29 @@ export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId
       .catch(() => { if (!cancelled) setError(true); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, projectId, protocolId, service, reloadKey]);
+  }, [open, projectId, protocolId, service, reloadKey, objectViewer]);
 
   const selected = expanded !== null ? viewers[expanded] : undefined;
-  const showSidebar = !loading && !error && viewers.length > 0 && (viewers.length > 1 || !runtimePreviewAvailable);
-  const subtitle = [protocolLabel, protocolId ? `Protocol ${protocolId}` : ""].filter(Boolean).join(" · ");
+  const showSidebar = !objectViewer && !loading && !error && viewers.length > 0 &&
+    (viewers.length > 1 || !runtimePreviewAvailable);
+  const subtitle = [objectViewer?.target.outputName ?? protocolLabel, protocolId ? `Protocol ${protocolId}` : ""]
+    .filter(Boolean).join(" · ");
 
   let main: ReactNode;
-  if (loading) {
+  if (objectViewer) {
+    main = (
+      <ProtocolViewerRuntimePreviewPanel
+        key={`${projectId}/${protocolId}/${objectViewer.viewerId}/${objectViewer.target.outputName}/${objectViewer.target.itemId ?? ""}`}
+        service={service}
+        projectId={String(projectId)}
+        protocolId={String(protocolId)}
+        viewerId={objectViewer.viewerId}
+        viewerName={objectViewer.label}
+        protocolLabel={protocolLabel ?? ""}
+        target={objectViewer.target}
+      />
+    );
+  } else if (loading) {
     main = <CenteredState icon={<CircularProgress size={28} />} title="Loading the viewers…" />;
   } else if (error) {
     main = (
@@ -133,6 +151,25 @@ export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId
     );
   } else {
     main = <StaticViewerDetails viewer={selected} />;
+  }
+
+  // Opened from a result viewer (a floating window): it is one more floating window, in front of that viewer,
+  // and what it opens (e.g. a program's window) comes in front of it.
+  if (objectViewer) {
+    return (
+      <FloatingWindow
+        open={open}
+        onClose={onClose}
+        title={`Open with ${objectViewer.label} · ${subtitle}`}
+        ariaLabel={`Open with ${objectViewer.label}`}
+        initialWidth={560}
+        initialHeight={520}
+        minWidth={380}
+        minHeight={280}
+      >
+        <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>{main}</Box>
+      </FloatingWindow>
+    );
   }
 
   return (

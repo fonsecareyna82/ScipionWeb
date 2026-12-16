@@ -1,3 +1,4 @@
+import type { RemoteDisplay } from "@/api/remoteDisplays";
 /** Advisory protocol-level viewer metadata; never an execution permission. */
 export type ProtocolViewerCandidate = {
   id: string;
@@ -85,6 +86,9 @@ export type ProtocolViewerRuntimePreview = {
 export type ProtocolViewerActionValues = Record<string, string | number | boolean | null>;
 
 /** What one viewer action produced; validated by protocol_viewer_action_result. */
+/** An output of the protocol (or one item of it): what a viewer of objects shows instead of the protocol. */
+export type ProtocolViewerTarget = { outputName: string; itemId?: string | null };
+
 export type ProtocolViewerActionResponse = {
   status: "viewer-action";
   projectId: number;
@@ -94,6 +98,8 @@ export type ProtocolViewerActionResponse = {
   items: Array<Record<string, unknown>>;
   messages: Array<Record<string, unknown>>;
   omittedItems: number;
+  /** The programs the action opened, shown in a window of the web (the browser is on another computer). */
+  display?: RemoteDisplay;
 };
 
 // src/services/ProjectService.ts
@@ -2154,6 +2160,8 @@ export type ExternalViewerDescriptor = {
   moduleName?: string | null;
   available: boolean;
   reason?: string | null;
+  /** The viewer has a form (e.g. to choose PyMol or ChimeraX): it opens as a form of the web. */
+  formViewerId?: string | null;
 };
 
 export type ExternalViewerListOptions = AuthenticatedRequestOptions & {
@@ -2438,7 +2446,7 @@ export interface ProjectService<
 
   /** Explicit trusted-plugin inspection only; never call on mount. */
   fetchProtocolViewerRuntimePreview?: (
-    projectId: Id, protocolId: Id, viewerId: string, opts?: {signal?: AbortSignal},
+    projectId: Id, protocolId: Id, viewerId: string, opts?: {signal?: AbortSignal; target?: ProtocolViewerTarget},
   ) => Promise<ProtocolViewerRuntimePreview>;
 
   /** Run a wizard of a viewer's form (e.g. a color scale); replies as runProtocolWizard. */
@@ -2461,7 +2469,8 @@ export interface ProjectService<
   /** Run one viewer action (the desktop "eye") with the current form values. */
   runProtocolViewerAction?: (
     projectId: Id, protocolId: Id, viewerId: string, action: string,
-    values: ProtocolViewerActionValues, opts?: {signal?: AbortSignal},
+    values: ProtocolViewerActionValues,
+    opts?: {signal?: AbortSignal; target?: ProtocolViewerTarget; inBrowser?: boolean},
   ) => Promise<ProtocolViewerActionResponse>;
 
   fetchProtocolRuntimeSummaries?: (projectId: Id, protocolIds: Id[],) => Promise<ProtocolRuntimeSummary[]>;

@@ -24,6 +24,12 @@ vi.mock("@/api/remoteDisplays", async () => {
   return { ...actual, remoteDisplaysAvailable: () => Promise.resolve(remote.available) };
 });
 
+vi.mock("@/components/protocol/ProtocolViewerDiscoveryDialog", () => ({
+  default: ({ objectViewer }: any) => (
+    <div data-testid="viewer-form">{`${objectViewer.viewerId}|${objectViewer.target.outputName}|${objectViewer.target.itemId}`}</div>
+  ),
+}));
+
 import ExternalViewersBar from "@/components/analyze/ExternalViewersBar";
 import RemoteDisplayHost from "@/components/analyze/RemoteDisplayHost";
 import { forgetRemoteDisplay, getRemoteDisplays, resetRemoteDisplaysAvailability } from "@/api/remoteDisplays";
@@ -137,5 +143,17 @@ describe("ExternalViewersBar", () => {
     const frame = await screen.findByTitle(DISPLAY.title);
     expect(frame.getAttribute("src")).toBe("/api/remote-displays/abc/index.html?password=p&embed=1&floating_menu=no");
     expect(fetchWithAuth).toHaveBeenCalledWith("/api/remote-displays");
+  });
+
+  it("shows the form of a viewer that has one instead of starting a program", async () => {
+    svc.listExternalViewers.mockResolvedValue([
+      { id: "atomviewer", label: "Atomic structure", available: true, formViewerId: "chem.viewers:AtomStructViewer" },
+    ]);
+    render(<ExternalViewersBar projectId={7} protocolId={220} outputName="outputAtomStructs" objectId={2} loadDelayMs={0} />);
+
+    fireEvent.click(await screen.findByRole("button", { name: /Atomic structure/ }));
+
+    expect((await screen.findByTestId("viewer-form")).textContent).toBe("chem.viewers:AtomStructViewer|outputAtomStructs|2");
+    expect(svc.launchExternalViewer).not.toHaveBeenCalled();
   });
 });

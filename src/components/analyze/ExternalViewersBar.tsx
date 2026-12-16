@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import {
   Box,
   Button,
@@ -14,6 +14,9 @@ import type {
   ExternalViewerDescriptor,
   Id,
 } from "@/services/ProjectService";
+
+// Loaded when a viewer with a form is opened: it brings the result viewers with it
+const ProtocolViewerDiscoveryDialog = lazy(() => import("@/components/protocol/ProtocolViewerDiscoveryDialog"));
 
 type ExternalViewersBarProps = {
   projectId: Id;
@@ -83,6 +86,7 @@ export default function ExternalViewersBar({
   const [viewers, setViewers] = useState<ExternalViewerDescriptor[]>([]);
   const [loading, setLoading] = useState(false);
   const [launchingViewerId, setLaunchingViewerId] = useState<string | null>(null);
+  const [formViewer, setFormViewer] = useState<ExternalViewerDescriptor | null>(null);
   // The server shows the viewer's window in a browser tab: no data leaves it
   const [inBrowser, setInBrowser] = useState(false);
 
@@ -185,6 +189,12 @@ export default function ExternalViewersBar({
   const handleLaunchViewer = async (viewer: ExternalViewerDescriptor) => {
     if (disabled || !viewer.available) return;
 
+    // A viewer with a form shows it here, as the protocol viewers do
+    if (viewer.formViewerId) {
+      setFormViewer(viewer);
+      return;
+    }
+
     if (typeof (svc as any).launchExternalViewer !== "function") {
       toast.error("External viewers are not available in this service.");
       return;
@@ -275,6 +285,21 @@ export default function ExternalViewersBar({
             </Tooltip>
           );
         })
+      )}
+      {formViewer?.formViewerId && (
+        <Suspense fallback={null}>
+          <ProtocolViewerDiscoveryDialog
+            open
+            onClose={() => setFormViewer(null)}
+            projectId={projectId ?? null}
+            protocolId={protocolId ?? null}
+            objectViewer={{
+              viewerId: formViewer.formViewerId,
+              label: formViewer.label,
+              target: { outputName, itemId: objectId != null && String(objectId) !== "" ? String(objectId) : null },
+            }}
+          />
+        </Suspense>
       )}
     </Box>
   );

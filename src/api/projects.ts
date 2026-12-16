@@ -3,6 +3,7 @@ import { ProtocolNode } from "./protocols";
 import type {
   ProtocolViewerActionResponse,
   ProtocolViewerActionValues,
+  ProtocolViewerTarget,
   ProtocolViewerCandidatesResponse,
   ProtocolViewerRuntimePreview,
   ProtocolFailure,
@@ -625,7 +626,7 @@ export async function fetchProtocolViewerRuntimePreview(
   projectId: Id,
   protocolId: Id,
   viewerId: string,
-  opts: {signal?: AbortSignal} = {},
+  opts: {signal?: AbortSignal; target?: ProtocolViewerTarget} = {},
 ): Promise<ProtocolViewerRuntimePreview> {
   const response = await fetchWithAuth(
     `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}/viewers/runtime-preview`,
@@ -634,7 +635,7 @@ export async function fetchProtocolViewerRuntimePreview(
       headers: {"Content-Type": "application/json"},
       cache: "no-store",
       signal: opts.signal,
-      body: JSON.stringify({viewerId}),
+      body: JSON.stringify(opts.target ? {viewerId, target: opts.target} : {viewerId}),
     },
   );
   if (!response.ok) throw await toApiError(response, "Dynamic protocol viewer preview is unavailable");
@@ -648,7 +649,7 @@ export async function runProtocolViewerAction(
   viewerId: string,
   action: string,
   values: ProtocolViewerActionValues,
-  opts: {signal?: AbortSignal} = {},
+  opts: {signal?: AbortSignal; target?: ProtocolViewerTarget; inBrowser?: boolean} = {},
 ): Promise<ProtocolViewerActionResponse> {
   const response = await fetchWithAuth(
     `${BASE_URL}/projects/${encodeURIComponent(String(projectId))}/protocols/${encodeURIComponent(String(protocolId))}/viewers/action`,
@@ -657,7 +658,11 @@ export async function runProtocolViewerAction(
       headers: {"Content-Type": "application/json"},
       cache: "no-store",
       signal: opts.signal,
-      body: JSON.stringify({viewerId, action, values}),
+      body: JSON.stringify({
+        viewerId, action, values,
+        ...(opts.target ? {target: opts.target} : {}),
+        ...(opts.inBrowser ? {inBrowser: true} : {}),
+      }),
     },
   );
   if (!response.ok) {
@@ -1346,6 +1351,7 @@ function normalizeExternalViewer(raw: any): ExternalViewerDescriptor | null {
     moduleName: raw.moduleName ?? raw.module_name ?? null,
     available: raw.available !== false,
     reason: raw.reason ?? raw.message ?? null,
+    formViewerId: typeof raw.formViewerId === "string" && raw.formViewerId ? raw.formViewerId : null,
   };
 }
 

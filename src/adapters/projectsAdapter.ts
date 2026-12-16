@@ -95,6 +95,7 @@ import type {
   ProtocolRelationCandidatesPayload,
   ProtocolRelationCandidatesResult,
   ProtocolViewerActionValues,
+  ProtocolViewerTarget,
   PickingSettings,
   BrowseOptions,
 } from "@/services/ProjectService";
@@ -204,7 +205,7 @@ const defaultService: ProjectService = {
     api.fetchProtocolViewerCandidates(toId(projectId), toId(protocolId)),
 
   fetchProtocolViewerRuntimePreview: (
-    projectId: Id, protocolId: Id, viewerId: string, opts?: {signal?: AbortSignal},
+    projectId: Id, protocolId: Id, viewerId: string, opts?: {signal?: AbortSignal; target?: ProtocolViewerTarget},
   ) => api.fetchProtocolViewerRuntimePreview(toId(projectId), toId(protocolId), viewerId, opts),
 
   runProtocolViewerWizard: (projectId: Id, protocolId: Id, payload: RunProtocolViewerWizardPayload) =>
@@ -222,7 +223,8 @@ const defaultService: ProjectService = {
 
   runProtocolViewerAction: (
     projectId: Id, protocolId: Id, viewerId: string, action: string,
-    values: ProtocolViewerActionValues, opts?: {signal?: AbortSignal},
+    values: ProtocolViewerActionValues,
+    opts?: {signal?: AbortSignal; target?: ProtocolViewerTarget; inBrowser?: boolean},
   ) => api.runProtocolViewerAction(toId(projectId), toId(protocolId), viewerId, action, values, opts),
 
   fetchProtocolRuntimeSummaries: (projectId: Id, protocolIds: Id[],) => api.fetchProtocolRuntimeSummaries(toId(projectId), protocolIds,),

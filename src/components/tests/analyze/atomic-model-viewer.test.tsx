@@ -21,6 +21,12 @@ vi.mock("../../analyze/atomic-model-view", () => ({
     ),
 }));
 
+vi.mock("../../analyze/ExternalViewersBar", () => ({
+    default: ({ protocolId, outputName, objectId, objectKind }: any) => (
+        <div data-testid="mock-external-viewers" data-target={`${protocolId}|${outputName}|${objectId ?? ""}|${objectKind}`} />
+    ),
+}));
+
 vi.mock("../../analyze/volume-viewer", () => ({
     default: ({ protocolId, outputName, initialAtomicModel }: any) => (
         <div
@@ -57,6 +63,8 @@ describe("AtomicModelViewer", () => {
         expect(await screen.findByTestId("mock-atomic-view")).toHaveAttribute("data-file", "5ni1.cif");
         expect(serviceMocks.fetchAtomicModelAlone).toHaveBeenCalledWith(7, 219, "outputPdb", null);
         expect(screen.getByText("5ni1.cif: 4,579 atoms in 4 chains.")).toBeInTheDocument();
+        // Chimera and the other desktop viewers can open the model shown
+        expect(screen.getByTestId("mock-external-viewers")).toHaveAttribute("data-target", "219|outputPdb||atomstruct");
         // A single model needs no list
         expect(screen.queryByText("Models")).not.toBeInTheDocument();
 
@@ -99,6 +107,7 @@ describe("AtomicModelViewer", () => {
         fireEvent.click(screen.getByText("second.cif"));
         await waitFor(() => expect(screen.getByTestId("mock-atomic-view")).toHaveAttribute("data-file", "second.cif"));
         expect(serviceMocks.fetchAtomicModelAlone).toHaveBeenLastCalledWith(7, 220, "outputAtomStructs", "2");
+        expect(screen.getByTestId("mock-external-viewers")).toHaveAttribute("data-target", "220|outputAtomStructs|2|atomstruct");
     });
 
     it("says when the model cannot be read", async () => {

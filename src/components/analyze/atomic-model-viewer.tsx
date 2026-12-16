@@ -18,6 +18,7 @@ import AtomicModelView from "./atomic-model-view";
 import type { MeshAtomicStyle } from "./atomic-model-render";
 import VolumeViewer from "./volume-viewer";
 import AtomicBFactorLegend from "./atomic-bfactor-legend";
+import ExternalViewersBar from "./ExternalViewersBar";
 import { MAX_DRAWN_BONDS } from "./volume-3d-types";
 
 /** An atomic model output (one model or a set of models) shown on its own, or over the map it belongs to. */
@@ -191,6 +192,15 @@ export default function AtomicModelViewer({
           <Typography color="text.secondary" sx={{ fontSize: 13.5 }}>
             This model is too large to draw every bond: its backbone is shown.
           </Typography>
+        )}
+        {model && (
+          <ExternalViewersBar
+            projectId={projectId}
+            protocolId={protocolId}
+            outputName={outputName}
+            objectId={model.itemId ?? undefined}
+            objectKind="atomstruct"
+          />
         )}
         {model?.map && (
           <>
