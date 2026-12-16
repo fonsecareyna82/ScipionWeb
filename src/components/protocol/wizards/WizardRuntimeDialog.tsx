@@ -1,7 +1,7 @@
 // The dialog a protocol form wizard opened, shown on the web. The wizard runs
 // its own code on the server; each dialog kind here stands for a desktop one
 // (YesNo, list, preview with sliders, file browser, form, 3D point).
-import { useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import {
   Alert, Box, Button, Checkbox, CircularProgress, List, ListItemButton, ListItemText, MenuItem, Radio, Slider, Table,
   TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
@@ -31,15 +31,21 @@ type Props = {
   onAnswer: (answer: WizardAnswer) => void;
   onCancel: () => void;
   onPreview: (item: number, values: Record<string, number>) => void;
+  /** Opened from a floating window (e.g. a viewer of an output): the dialog goes in front of the windows. */
+  aboveWindows?: boolean;
 };
+
+// In front of floating windows, or below the results they open (protocol forms)
+const AboveWindows = createContext(false);
 
 function Shell({ title, subtitle, children, actions, onClose, busy, maxWidth = "sm" }: {
   title: string; subtitle: string; children: React.ReactNode; actions: React.ReactNode;
   onClose: () => void; busy: boolean; maxWidth?: "xs" | "sm" | "md" | "lg";
 }) {
+  const aboveWindows = useContext(AboveWindows);
   return (
     <WizardShell title={title} subtitle={subtitle} onClose={onClose} busy={busy} maxWidth={maxWidth}
-      actions={actions} inFrontOfResults>
+      actions={actions} inFrontOfResults={!aboveWindows}>
       {children}
     </WizardShell>
   );
@@ -154,8 +160,18 @@ function PreviewBody({ dialog, images, previewBusy, values, item, onItem, onValu
 // --- The dialog --------------------------------------------------------------
 
 export default function WizardRuntimeDialog({
-  dialog, paramLabel, messages, busy, previewImages, previewBusy, onAnswer, onCancel, onPreview,
+  aboveWindows = false, ...props
 }: Props) {
+  return (
+    <AboveWindows.Provider value={aboveWindows}>
+      <WizardRuntimeContent {...props} />
+    </AboveWindows.Provider>
+  );
+}
+
+function WizardRuntimeContent({
+  dialog, paramLabel, messages, busy, previewImages, previewBusy, onAnswer, onCancel, onPreview,
+}: Omit<Props, "aboveWindows">) {
   const initialValues = useMemo(() => {
     if (dialog.type === "preview") {
       return Object.fromEntries(dialog.controls.map(control => [control.name, control.value]));

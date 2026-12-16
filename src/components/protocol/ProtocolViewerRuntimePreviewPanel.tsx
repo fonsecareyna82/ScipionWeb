@@ -118,12 +118,13 @@ export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, 
     }
   };
 
-  // Wizards of the viewer form (e.g. a color scale) run with the viewer.
+  // Wizards of the viewer form (e.g. a color scale) run with the viewer, on the output it shows.
   const runWizard = useCallback((request: WizardRunRequest) => service.runProtocolViewerWizard!(
     projectId, protocolId, {
       viewerId, values: request.formValues as ProtocolViewerActionValues, paramName: request.paramName,
       wizardId: request.wizardId, answers: request.answers, preview: request.preview,
-    }), [service, projectId, protocolId, viewerId]);
+      ...(targetOutput ? { target: { outputName: targetOutput, itemId: targetItem || null } } : {}),
+    }), [service, projectId, protocolId, viewerId, targetOutput, targetItem]);
 
   const ready = shown.status === "ready" ? shown.preview : null;
   const actionLabel = (name: string) => {
@@ -221,6 +222,7 @@ export default function ProtocolViewerRuntimePreviewPanel({ service, projectId, 
               projectId={projectId}
               protocolId={protocolId}
               protocolLabel={protocolLabel ?? ""}
+              inWindow={Boolean(targetOutput)}
             />
             {ready.omittedFields > 0 && (
               <Typography sx={{ display: "block", mt: 2, fontSize: 13.5, color: "var(--app-n-500)" }}>
@@ -292,11 +294,13 @@ type FormProps = {
   projectId: string;
   protocolId: string;
   protocolLabel: string;
+  /** The form is in a floating window (a viewer of an output): its wizards open in front of the windows. */
+  inWindow?: boolean;
 };
 
 /** Values live in this browser until an action sends them; nothing is saved. */
 function RuntimeLocalViewerForm({
-  preview, runningAction, onAction, onWizardRun, service, projectId, protocolId, protocolLabel,
+  preview, runningAction, onAction, onWizardRun, service, projectId, protocolId, protocolLabel, inWindow = false,
 }: FormProps) {
   const entries = preview.conditionalFields ?? [];
   const [values, setValues] = useState<Readonly<Record<string, unknown>>>(() =>
@@ -441,7 +445,8 @@ function RuntimeLocalViewerForm({
         <WizardRuntimeDialog key={`${wizard.run.paramName}:${wizard.run.step}`} dialog={wizard.run.dialog}
           paramLabel={wizard.run.paramLabel} messages={wizard.run.messages} busy={wizard.run.busy}
           previewImages={wizard.run.previewImages} previewBusy={wizard.run.previewBusy}
-          onAnswer={wizard.answer} onCancel={wizard.cancel} onPreview={wizard.requestPreview} />
+          onAnswer={wizard.answer} onCancel={wizard.cancel} onPreview={wizard.requestPreview}
+          aboveWindows={inWindow} />
       )}
       {wizard.views && (
         <ProtocolViewerActionResults service={service} projectId={projectId} protocolId={protocolId}

@@ -162,12 +162,12 @@ export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId
         onClose={onClose}
         title={`Open with ${objectViewer.label} · ${subtitle}`}
         ariaLabel={`Open with ${objectViewer.label}`}
-        initialWidth={560}
-        initialHeight={520}
+        initialWidth="min(760px, 92vw)"
+        initialHeight="min(780px, 86vh)"
         minWidth={380}
         minHeight={280}
       >
-        <Box sx={{ display: "flex", flexDirection: "column", height: "100%", minHeight: 0 }}>{main}</Box>
+        <Box sx={{ display: "flex", flexDirection: "column", flex: 1, width: "100%", height: "100%", minHeight: 0, minWidth: 0 }}>{main}</Box>
       </FloatingWindow>
     );
   }

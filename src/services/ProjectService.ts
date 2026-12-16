@@ -2133,6 +2133,8 @@ export type RunProtocolViewerWizardPayload = {
   wizardId: string;
   answers: Record<string, unknown>[];
   preview?: { step: number; item: number; values: Record<string, number> } | null;
+  /** The output (or one item of it) a viewer of objects shows. */
+  target?: { outputName: string; itemId: string | number | null };
 };
 
 export type RunProtocolWizardPayload = {

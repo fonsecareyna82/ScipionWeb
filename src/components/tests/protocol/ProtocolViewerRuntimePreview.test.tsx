@@ -133,6 +133,25 @@ describe("protocol viewers built from the plugin's runtime form", () => {
     expect(within(result).getByTestId("viewer-local-highest")).toHaveValue(6);
   });
 
+  it("runs a wizard of a viewer opened on an output with that output", async () => {
+    fetchProtocolViewerRuntimePreview.mockResolvedValue(runtimePreview({
+      viewerId: "pwchem.viewers.SmallMoleculesViewer",
+      sections: [{label: "Docking view", fields: [], groups: [{label: "Display docking poses", fields: [
+        field("displayMoleculeDock", "Display docking poses of molecule"),
+      ]}]}],
+      actions: [],
+      wizards: {displayMoleculeDock: "pwchem.wizards.SelectElementWizard"},
+    }));
+    runProtocolViewerWizard.mockResolvedValueOnce({status: "done", paramUpdates: {displayMoleculeDock: "2000"}, messages: []});
+    render(<ProtocolViewerDiscoveryDialog open onClose={vi.fn()} projectId={1} protocolId={7}
+      objectViewer={{viewerId: "pwchem.viewers.SmallMoleculesViewer", label: "Small molecules",
+        target: {outputName: "outputSmallMolecules", itemId: null}}} />);
+    fireEvent.click(await screen.findByRole("button", {name: "Wizard for Display docking poses of molecule"}));
+    await waitFor(() => expect(runProtocolViewerWizard).toHaveBeenCalledWith("1", "7", expect.objectContaining({
+      paramName: "displayMoleculeDock", target: {outputName: "outputSmallMolecules", itemId: null}})));
+    await waitFor(() => expect(screen.getByTestId("viewer-local-displayMoleculeDock")).toHaveValue("2000"));
+  });
+
   it("sends the current form values with the action and renders plots, tables and text", async () => {
     runProtocolViewerAction.mockResolvedValue(actionReply("showConvergence", [
       {kind: "plot", title: "Similarity", mediaType: "image/png", data: "iVBORw0KGgo="},
