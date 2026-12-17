@@ -164,6 +164,7 @@ export default function ProtocolViewerDiscoveryDialog({ open, onClose, projectId
         ariaLabel={`Open with ${objectViewer.label}`}
         initialWidth="min(760px, 92vw)"
         initialHeight="min(780px, 86vh)"
+        placement="top"
         minWidth={380}
         minHeight={280}
       >

@@ -94,6 +94,10 @@ type FloatingWindowProps = {
 
     resizable?: boolean;
 
+    /** Where it first opens: centered, or centered at the top (e.g. over a viewer, so its title
+     *  stays visible when that viewer comes in front). */
+    placement?: "center" | "top";
+
     /** Where the window goes: a body of another browser window (an external monitor or viewer). By default,
      *  the project page's portal root. Its size and events are that window's. */
     container?: HTMLElement;
@@ -202,6 +206,7 @@ function FloatingWindow({
     minWidth = 640,
     minHeight = 420,
     resizable = true,
+    placement = "center",
     container,
 }: FloatingWindowProps) {
     const hostDocument =
@@ -431,6 +436,9 @@ function FloatingWindow({
                 element
                     .getBoundingClientRect();
 
+            const atTop =
+                placement === "top";
+
             const centered =
                 clampWindowPosition(
                     (
@@ -439,11 +447,13 @@ function FloatingWindow({
                     ) /
                     2,
 
-                    (
-                        hostWindow.innerHeight -
-                        rect.height
-                    ) /
-                    2,
+                    atTop
+                        ? VIEWPORT_MARGIN
+                        : (
+                            hostWindow.innerHeight -
+                            rect.height
+                        ) /
+                        2,
 
                     rect.width,
                     rect.height,
@@ -456,6 +466,7 @@ function FloatingWindow({
         },
         [
             open,
+            placement,
         ],
     );
 
