@@ -209,6 +209,7 @@ describe("ProtocolsTree", () => {
             { text: "Movies", tag: "protocol_group", childs: [
                 { text: "Import movies", tag: "protocol", value: "import" },
                 { text: "Movie alignment", tag: "protocol", value: "align", icon: { name: "new.png", top: 0, left: 0, bottom: 0, right: 0 } },
+                { text: "Old movie alignment", tag: "protocol", value: "align-old", icon: { name: "deprecated.png", top: 0, left: 0, bottom: 0, right: 0 } },
             ] },
             { text: "Tomography", tag: "package", childs: [
                 { text: "Tilt-series alignment", tag: "protocol", value: "ts-align" },
@@ -240,6 +241,7 @@ describe("ProtocolsTree", () => {
         render(<ProtocolsTree data={bigTree()} />);
         expect(screen.getByRole("treeitem", { name: /Movies/ })).toHaveTextContent(/^Movies$/);
         expect(screen.getByText("New")).toBeInTheDocument();
+        expect(screen.getByText("Deprecated")).toBeInTheDocument();
     });
 
     it("opens the first protocol found with Enter, and moves with the arrows", () => {

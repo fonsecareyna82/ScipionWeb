@@ -44,11 +44,12 @@ interface ProtocolsTreeProps {
   isDark?: boolean;
 }
 
-// The badges a protocol may carry (new, beta, updated)
+// The badges a protocol may carry (new, beta, updated, deprecated)
 const BADGES: Record<string, { label: string; className: string }> = {
   beta: { label: "Beta", className: styles.badgeBeta },
   new: { label: "New", className: styles.badgeNew },
   updated: { label: "Updated", className: styles.badgeUpdated },
+  deprecated: { label: "Deprecated", className: styles.badgeDeprecated },
 };
 
 const GROUP_TAGS = new Set(["section", "protocol_group", "package"]);
