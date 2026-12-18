@@ -6,12 +6,14 @@ import {
   TableRow, Typography,
 } from "@mui/material";
 import AnalyzeOutputDialog from "@/components/analyze/analyze-output-dialog";
+import { FscCurvesView } from "@/components/analyze/fsc-viewer";
 import FloatingWindow from "@/components/ui/floating-window/FloatingWindow";
 import { ImagePreviewDialog, type ImagePreviewSource } from "@/components/analyze/image-preview-dialog";
 import type { ProjectService } from "@/services/ProjectService";
 import {
   unsupportedViewReason, viewerDataClassName,
-  type ViewerActionData, type ViewerActionItem, type ViewerActionResult, type ViewerActionVolumes,
+  type ViewerActionData, type ViewerActionFsc, type ViewerActionItem, type ViewerActionResult,
+  type ViewerActionVolumes,
 } from "@/utils/protocol_viewer_action_result";
 
 type Props = {
@@ -54,6 +56,12 @@ export function directlyOpenableItem(result: ViewerActionResult): OpenableItem |
 export function isInlineItem(item: ViewerActionItem): boolean {
   return item.kind === "message" || item.kind === "link" || item.kind === "desktop" ||
     (item.kind === "volumes" && item.desktopProgram !== null);
+}
+
+/** A result that is only FSC curves opens straight in the FSC viewer, like the desktop plot. */
+export function onlyFscItem(result: ViewerActionResult): ViewerActionFsc | null {
+  const [only] = result.items;
+  return result.items.length === 1 && result.messages.length === 0 && only.kind === "fsc" ? only : null;
 }
 
 export function hasWindowContent(result: ViewerActionResult): boolean {
@@ -104,6 +112,7 @@ export default function ProtocolViewerActionResults({
   service, projectId, protocolId, protocolLabel, title, result, onClose,
 }: Props) {
   const direct = directlyOpenableItem(result);
+  const onlyFsc = onlyFscItem(result);
   const [openData, setOpenData] = useState<OpenData | null>(null);
   const [image, setImage] = useState<ImagePreviewSource | null>(null);
 
@@ -145,7 +154,24 @@ export default function ProtocolViewerActionResults({
 
   return (
     <>
-      {!direct && (
+      {onlyFsc && (
+        <FloatingWindow
+          open
+          onClose={onClose}
+          title={`${onlyFsc.title} · ${title}`}
+          ariaLabel={`Result of ${title}`}
+          closeAriaLabel="Close result"
+          initialWidth="min(1280px, 94vw)"
+          initialHeight="min(760px, 86vh)"
+          minWidth={520}
+          minHeight={420}
+        >
+          <Box data-testid="protocol-viewer-action-fsc" sx={{ height: "100%", minHeight: 0 }}>
+            <FscCurvesView rows={onlyFsc.rows} threshold={onlyFsc.threshold} exportName="fsc" />
+          </Box>
+        </FloatingWindow>
+      )}
+      {!direct && !onlyFsc && (
         <FloatingWindow
           open
           onClose={onClose}
@@ -228,6 +254,12 @@ function ResultItem({ item, onOpen, onOpenImage, onOpenPlot }: ResultItemProps) 
           <Box component="img" src={item.src} alt={item.title || "Plot"}
             onClick={() => onOpenPlot(item.title || "Plot", item.src)}
             sx={{ display: "block", maxWidth: "100%", cursor: "zoom-in", mx: "auto" }} />
+        </Paper>
+      );
+    case "fsc":
+      return (
+        <Paper variant="outlined" sx={{ ...CARD_SX, p: 0, height: 600, flex: "0 0 auto", overflow: "hidden" }}>
+          <FscCurvesView rows={item.rows} threshold={item.threshold} exportName="fsc" />
         </Paper>
       );
     case "table":

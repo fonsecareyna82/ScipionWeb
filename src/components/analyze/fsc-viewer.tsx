@@ -564,15 +564,11 @@ function FscPlot({
 
 function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
   const svc = useProjectService();
-  const svgRef = useRef<SVGSVGElement | null>(null);
 
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rows, setRows] = useState<FscRow[]>([]);
   const [threshold0143, setThreshold0143] = useState(0.143);
-  const [show0143, setShow0143] = useState(true);
-  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
-  const [downloading, setDownloading] = useState<"png" | "svg" | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -605,6 +601,49 @@ function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
       cancelled = true;
     };
   }, [svc, projectId, protocolId, outputName]);
+
+  if (loading) {
+    return (
+      <Box sx={{ height: "100%", display: "grid", placeItems: "center" }}>
+        <Stack spacing={1} alignItems="center">
+          <CircularProgress size={28} />
+          <Typography variant="body2" color="text.secondary">
+            Loading FSC viewer...
+          </Typography>
+        </Stack>
+      </Box>
+    );
+  }
+
+  if (errorMessage) {
+    return (
+      <Box sx={{ p: 2 }}>
+        <Alert severity="error">{errorMessage}</Alert>
+      </Box>
+    );
+  }
+
+  return <FscCurvesView rows={rows} threshold={threshold0143} exportName={outputName || "fsc"} />;
+}
+
+type FscCurvesViewProps = {
+  /** Curves as the API sends them: label, resolution and x (1/Å) / y values. */
+  rows: unknown;
+  threshold: number;
+  /** File name stem for the SVG/PNG exports. */
+  exportName: string;
+};
+
+/** The interactive FSC plot for curves already at hand (an output, or what a viewer produced). */
+export function FscCurvesView({ rows: rawRows, threshold, exportName }: FscCurvesViewProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const { rows, threshold: threshold0143 } = useMemo(
+    () => normalizeFscRowsPayload({ rows: rawRows, threshold }),
+    [rawRows, threshold],
+  );
+  const [show0143, setShow0143] = useState(true);
+  const [hiddenKeys, setHiddenKeys] = useState<string[]>([]);
+  const [downloading, setDownloading] = useState<"png" | "svg" | null>(null);
 
   const seriesList = useMemo(() => buildSeries(rows), [rows]);
 
@@ -669,11 +708,11 @@ function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
       const blob = new Blob([svgString], {
         type: "image/svg+xml;charset=utf-8",
       });
-      downloadBlob(blob, `${outputName || "fsc"}-plot.svg`);
+      downloadBlob(blob, `${exportName}-plot.svg`);
     } finally {
       setDownloading(null);
     }
-  }, [outputName]);
+  }, [exportName]);
 
   const downloadPng = useCallback(async () => {
     if (!svgRef.current) return;
@@ -681,32 +720,11 @@ function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
     try {
       setDownloading("png");
       const blob = await svgToPngBlob(svgRef.current, 2200);
-      downloadBlob(blob, `${outputName || "fsc"}-plot.png`);
+      downloadBlob(blob, `${exportName}-plot.png`);
     } finally {
       setDownloading(null);
     }
-  }, [outputName]);
-
-  if (loading) {
-    return (
-      <Box sx={{ height: "100%", display: "grid", placeItems: "center" }}>
-        <Stack spacing={1} alignItems="center">
-          <CircularProgress size={28} />
-          <Typography variant="body2" color="text.secondary">
-            Loading FSC viewer...
-          </Typography>
-        </Stack>
-      </Box>
-    );
-  }
-
-  if (errorMessage) {
-    return (
-      <Box sx={{ p: 2 }}>
-        <Alert severity="error">{errorMessage}</Alert>
-      </Box>
-    );
-  }
+  }, [exportName]);
 
   if (!rows.length) {
     return (

@@ -18,6 +18,23 @@ export type ViewerActionPlot = {
   src: string;
 };
 
+export type ViewerActionFscCurve = {
+  label: string;
+  resolution: number | null;
+  /** Spatial frequency (1/Å). */
+  x: number[];
+  y: number[];
+};
+
+/** Curves the viewer gave to the FSC viewer: drawn with ScipionWeb's own FSC viewer. */
+export type ViewerActionFsc = {
+  kind: "fsc";
+  title: string;
+  threshold: number;
+  rows: ViewerActionFscCurve[];
+  truncated: boolean;
+};
+
 export type ViewerActionTable = {
   kind: "table";
   title: string;
@@ -103,6 +120,7 @@ export type ViewerActionUnsupported = {
 export type ViewerActionItem =
   | ViewerActionMessage
   | ViewerActionPlot
+  | ViewerActionFsc
   | ViewerActionTable
   | ViewerActionText
   | ViewerActionImage
@@ -152,6 +170,23 @@ function cell(value: unknown): string | number | boolean | null {
   return text(value);
 }
 
+function finiteNumbers(value: unknown, limit: number): number[] | null {
+  if (!Array.isArray(value)) return null;
+  const numbers = value.slice(0, limit);
+  return numbers.every(v => typeof v === "number" && Number.isFinite(v)) ? numbers as number[] : null;
+}
+
+function fscCurve(value: unknown): ViewerActionFscCurve | null {
+  const data = record(value);
+  if (!data) return null;
+  const x = finiteNumbers(data.x, 5000);
+  const y = finiteNumbers(data.y, 5000);
+  if (!x || !y || !x.length || x.length !== y.length) return null;
+  const resolution = typeof data.resolution === "number" && Number.isFinite(data.resolution) &&
+    data.resolution > 0 ? data.resolution : null;
+  return {label: text(data.label, 160), resolution, x, y};
+}
+
 function outputRef(value: unknown): ViewerActionOutputRef | null {
   const data = record(value);
   if (!data || typeof data.protocolId !== "number" || !Number.isSafeInteger(data.protocolId) ||
@@ -171,6 +206,16 @@ function item(value: unknown): ViewerActionItem | null {
       const encoded = typeof data.data === "string" ? data.data : "";
       if (data.mediaType !== "image/png" || !encoded || !BASE64.test(encoded)) return null;
       return {kind: "plot", title: text(data.title, 160), src: `data:image/png;base64,${encoded}`};
+    }
+    case "fsc": {
+      if (!Array.isArray(data.rows)) return null;
+      const rows = data.rows.slice(0, 32).map(fscCurve)
+        .filter((v): v is ViewerActionFscCurve => v !== null);
+      if (!rows.length) return null;
+      const threshold = typeof data.threshold === "number" && Number.isFinite(data.threshold) &&
+        data.threshold > 0 && data.threshold < 1 ? data.threshold : 0.143;
+      return {kind: "fsc", title: text(data.title, 160) || "FSC", threshold, rows,
+        truncated: data.truncated === true};
     }
     case "table": {
       if (!Array.isArray(data.header) || !Array.isArray(data.rows)) return null;

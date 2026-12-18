@@ -228,6 +228,40 @@ describe("protocol viewers built from the plugin's runtime form", () => {
     expect(screen.getByTestId("protocol-viewer-runtime-preview")).toBeInTheDocument();
   });
 
+  it("draws the curves given to the FSC viewer with the web's interactive FSC viewer", async () => {
+    runProtocolViewerAction.mockResolvedValue(actionReply("showConvergence", [
+      {kind: "fsc", title: "FSC", threshold: 0.5, truncated: false, rows: [
+        {label: "iter 25", resolution: 3.9, x: [0, 0.1, 0.2, 0.3], y: [1, 0.8, 0.1, 0]},
+        {label: "broken", resolution: null, x: [0.1, "x"], y: [0.5, 0.2]},
+      ]},
+    ]));
+    const result = await form();
+    fireEvent.click(within(result).getByRole("button", {name: "Show Visualize convergence"}));
+
+    const window = await screen.findByTestId("protocol-viewer-action-fsc");
+    expect(screen.queryByTestId("protocol-viewer-action-results")).not.toBeInTheDocument();
+    expect(within(window).getByText("FSC curves")).toBeInTheDocument();
+    expect(within(window).getByText("1/1 visible")).toBeInTheDocument();
+    expect(within(window).getByText("Show 0.500 threshold")).toBeInTheDocument();
+    expect(window.querySelectorAll("polyline")).toHaveLength(1);
+    expect(screen.queryByRole("img", {name: "FSC"})).not.toBeInTheDocument();
+  });
+
+  it("shows FSC curves next to other results in the results window", async () => {
+    runProtocolViewerAction.mockResolvedValue(actionReply("showConvergence", [
+      {kind: "fsc", title: "FSC", threshold: 0.143, truncated: false, rows: [
+        {label: "masked", resolution: 2.8, x: [0, 0.2, 0.4], y: [1, 0.5, 0]},
+      ]},
+      {kind: "table", title: "Sizes", message: "", header: ["class", "size"], rows: [[1, 10]], truncated: false},
+    ]));
+    const result = await form();
+    fireEvent.click(within(result).getByRole("button", {name: "Show Visualize convergence"}));
+
+    const results = await screen.findByTestId("protocol-viewer-action-results");
+    expect(within(results).getByText("FSC curves")).toBeInTheDocument();
+    expect(within(results).getByRole("cell", {name: "10"})).toBeInTheDocument();
+  });
+
   it("offers pages the viewer opens, like a cryoSPARC job, in a new browser tab", async () => {
     const url = "http://cryosparc.local:39000/browse/P12-W3-J45";
     runProtocolViewerAction.mockResolvedValue(actionReply("classesToShow", [
