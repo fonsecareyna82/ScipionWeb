@@ -353,6 +353,12 @@ describe("AnalyzeOutputDialog", () => {
         );
     });
 
+    it("renders the FSC viewer for a single FSC output (3D refinement)", () => {
+        render(<AnalyzeOutputDialog {...makeProps({ outputRaw: { _class: "FSC" } })} />);
+
+        expect(screen.getByText("Mock FscViewer")).toBeInTheDocument();
+    });
+
     it("renders the FSC viewer for SetOfFSCs outputs", () => {
         render(
             <AnalyzeOutputDialog

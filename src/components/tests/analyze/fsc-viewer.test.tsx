@@ -191,6 +191,33 @@ describe("FscViewer", () => {
         expect(thresholdSwitch).not.toBeChecked();
     });
 
+    it("keeps each curve's color when another curve is hidden", async () => {
+        serviceMocks.fetchFscRows.mockResolvedValueOnce(makeFscPayload());
+        const { container } = render(<FscViewer projectId={1} protocolId={2} outputName="out" />);
+        await screen.findByText("FSC curves");
+
+        const strokeOf = () => Array.from(container.querySelectorAll("polyline")).map((line) => line.getAttribute("stroke"));
+        const [colorA, colorB] = strokeOf();
+        expect(colorA).not.toEqual(colorB);
+
+        fireEvent.click(screen.getAllByRole("button", { name: "Only" })[1]);
+
+        expect(strokeOf()).toEqual([colorB]);
+    });
+
+    it("labels the FSC axis with round values and colors the legend text", async () => {
+        serviceMocks.fetchFscRows.mockResolvedValueOnce(makeFscPayload());
+        const { container } = render(<FscViewer projectId={1} protocolId={2} outputName="out" />);
+        await screen.findByText("FSC curves");
+
+        const texts = Array.from(container.querySelectorAll("svg text")).map((node) => node.textContent);
+        for (const tick of ["0.0", "0.2", "0.4", "0.6", "0.8", "1.0"]) {
+            expect(texts).toContain(tick);
+        }
+        const legend = Array.from(container.querySelectorAll("svg text")).find((node) => node.textContent?.startsWith("Curve A"));
+        expect(legend?.getAttribute("fill")).toBeTruthy();
+    });
+
     it("calls fetchFscRows with the expected arguments", async () => {
         serviceMocks.fetchFscRows.mockResolvedValueOnce(makeFscPayload());
 

@@ -115,8 +115,10 @@ function isTomographyIntegratedKind(k?: string) {
   return isCoords3dKind(k) || isTiltSeriesKind(k) || isCTFTomoSeriesKind(k) || normalizedKind(k) === "setoftomograms";
 }
 
+// A Set of FSCs, or a single FSC (e.g. the one of a 3D refinement)
 function isSetOfFSCsKind(k?: string) {
-  return normalizedKind(k).includes("setoffsc");
+  const s = normalizedKind(k);
+  return s.includes("setoffsc") || s === "fsc";
 }
 
 function isSetOfMetadataKind(k?: string) {

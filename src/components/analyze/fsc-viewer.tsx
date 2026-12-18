@@ -46,6 +46,7 @@ type SeriesPoint = {
 type SeriesData = {
   key: string;
   label: string;
+  color: string;
   resolution0143: number | null;
   points: SeriesPoint[];
 };
@@ -174,6 +175,7 @@ function buildSeries(rows: FscRow[]): SeriesData[] {
       return {
         key: `${index}-${row.label}`,
         label: row.label,
+        color: palette[index % palette.length],
         resolution0143: row.resolution,
         points,
       } satisfies SeriesData;
@@ -201,6 +203,39 @@ function buildTicks(minValue: number, maxValue: number, count: number): number[]
   }
 
   return ticks;
+}
+
+function buildFscTicks(minValue: number, maxValue: number, step = 0.2): number[] {
+  const ticks: number[] = [];
+  const first = Math.ceil(minValue / step - 1e-9);
+  const last = Math.floor(maxValue / step + 1e-9);
+  for (let index = first; index <= last; index += 1) {
+    ticks.push(Number((index * step).toFixed(3)));
+  }
+  return ticks;
+}
+
+function truncateLabel(text: string, maxChars: number): string {
+  return text.length > maxChars ? `${text.slice(0, Math.max(1, maxChars - 1))}…` : text;
+}
+
+// Plot size in real pixels, so the text is never stretched with the window
+function useElementSize(ref: RefObject<HTMLElement | null>) {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      const height = Math.round(entry.contentRect.height);
+      if (width > 0 && height > 0) setSize({ width, height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref]);
+
+  return size;
 }
 
 function estimateThresholdCrossingFrequency(
@@ -321,13 +356,22 @@ function FscPlot({
   const axisColor = theme.palette.text.primary;
   const primaryColor = theme.palette.primary.main;
 
-  const width = 1000;
-  const height = 520;
-  const margin = { top: 24, right: 24, bottom: 52, left: 68 };
+  const boxRef = useRef<HTMLDivElement | null>(null);
+  const measured = useElementSize(boxRef);
+  const width = Math.max(480, measured?.width ?? 1000);
+  const height = Math.max(320, measured?.height ?? 520);
+  const visibleSeries = seriesList.filter((series) => visibleKeys.has(series.key));
+
+  // The legend goes under the plot (never over a curve), in up to two columns
+  const fontSize = 13.5;
+  const legendItemHeight = 21;
+  const legendColumns = width >= 760 && visibleSeries.length > 1 ? 2 : 1;
+  const legendRows = Math.ceil(visibleSeries.length / legendColumns);
+  const legendBlock = legendRows ? legendRows * legendItemHeight + 8 : 0;
+  const margin = { top: 24, right: 24, bottom: 58 + legendBlock, left: 70 };
   const innerWidth = width - margin.left - margin.right;
   const innerHeight = height - margin.top - margin.bottom;
-
-  const visibleSeries = seriesList.filter((series) => visibleKeys.has(series.key));
+  const legendColumnWidth = innerWidth / legendColumns;
   const domainSeries = visibleSeries.length ? visibleSeries : seriesList;
 
   const allX = domainSeries.flatMap((series) => series.points.map((point) => point.x));
@@ -342,9 +386,9 @@ function FscPlot({
   const rawMinY = allY.length ? Math.min(...allY) : 0;
   const rawMaxY = allY.length ? Math.max(...allY) : 1;
 
-  const domainYMin =
-    rawMinY < 0 ? Math.max(-0.25, Math.floor((rawMinY - 0.02) * 20) / 20) : 0;
-  const domainYMax = Math.max(1.0, Math.ceil((rawMaxY + 0.02) * 20) / 20);
+  // Round limits (0.1 steps); anything outside is clipped, not drawn off the plot
+  const domainYMin = rawMinY < 0 ? Math.max(-0.4, Math.floor(rawMinY * 10) / 10) : 0;
+  const domainYMax = rawMaxY > 1 ? Math.min(1.4, Math.ceil(rawMaxY * 10) / 10) : 1;
 
   const mapX = (x: number) =>
     margin.left + ((x - domainXMin) / (domainXMax - domainXMin)) * innerWidth;
@@ -352,63 +396,56 @@ function FscPlot({
   const mapY = (y: number) =>
     margin.top + (1 - (y - domainYMin) / (domainYMax - domainYMin)) * innerHeight;
 
-  const xTicks = buildTicks(domainXMin, domainXMax, 7);
+  const xTicks = buildTicks(domainXMin, domainXMax, Math.max(4, Math.min(9, Math.round(innerWidth / 130))));
+  const yTicks = buildFscTicks(domainYMin, domainYMax);
 
-  const yTicksBase = buildTicks(domainYMin, domainYMax, 6);
-  const yTicks = Array.from(
-    new Set(
-      [
-        ...yTicksBase,
-        show0143 ? threshold0143 : null,
-      ]
-        .filter((value): value is number => value != null && Number.isFinite(value))
-        .map((value) => Number(value.toFixed(3))),
-    ),
-  ).sort((a, b) => a - b);
-
-  const legendSeries = visibleSeries;
-  const legendWidth = 220;
-  const legendItemHeight = 18;
-  const legendHeight = Math.max(38, 16 + legendSeries.length * legendItemHeight + 10);
-  const legendX = width - margin.right - legendWidth;
-  const legendY = margin.top + 8;
+  const legendMaxChars = Math.max(12, Math.floor((legendColumnWidth - 44) / 7.4));
+  const legendLines = visibleSeries.map((series) =>
+    truncateLabel(`${series.label} (${formatResolution(getDisplayedResolution(series, threshold0143))})`, legendMaxChars),
+  );
+  const legendTop = height - legendBlock;
+  const clipId = "fsc-plot-area";
 
   return (
-    <Box sx={{ width: "100%", height: "100%", minHeight: 420 }}>
+    <Box ref={boxRef} sx={{ width: "100%", height: "100%", minHeight: 420 }}>
       <svg
         ref={svgRef}
+        xmlns="http://www.w3.org/2000/svg"
         viewBox={`0 0 ${width} ${height}`}
-        width="100%"
-        height="100%"
-        preserveAspectRatio="none"
+        width={width}
+        height={height}
+        style={{ display: "block", width: "100%", height: "100%" }}
+        fontFamily={theme.typography.fontFamily}
       >
+        <defs>
+          <clipPath id={clipId}>
+            <rect x={margin.left} y={margin.top} width={innerWidth} height={innerHeight} />
+          </clipPath>
+        </defs>
+
         <rect x={0} y={0} width={width} height={height} fill={plotBg} />
 
-        {yTicks.map((tick) => {
-          const isThreshold = Math.abs(tick - threshold0143) < 1e-9;
-
-          return (
-            <g key={`y-${tick}`}>
-              <line
-                x1={margin.left}
-                y1={mapY(tick)}
-                x2={width - margin.right}
-                y2={mapY(tick)}
-                stroke={isThreshold ? "#cbd5e1" : "#e2e8f0"}
-                strokeDasharray={isThreshold ? "6 4" : "3 3"}
-              />
-              <text
-                x={margin.left - 10}
-                y={mapY(tick) + 4}
-                fontSize="12"
-                textAnchor="end"
-                fill={textColor}
-              >
-                {tick.toFixed(3).replace(/0+$/, "").replace(/\.$/, "")}
-              </text>
-            </g>
-          );
-        })}
+        {yTicks.map((tick) => (
+          <g key={`y-${tick}`}>
+            <line
+              x1={margin.left}
+              y1={mapY(tick)}
+              x2={width - margin.right}
+              y2={mapY(tick)}
+              stroke={gridColor}
+              strokeDasharray="3 3"
+            />
+            <text
+              x={margin.left - 10}
+              y={mapY(tick) + 4.5}
+              fontSize={fontSize}
+              textAnchor="end"
+              fill={textColor}
+            >
+              {tick.toFixed(1)}
+            </text>
+          </g>
+        ))}
 
         {xTicks.map((tick) => (
           <g key={`x-${tick}`}>
@@ -422,8 +459,8 @@ function FscPlot({
             />
             <text
               x={mapX(tick)}
-              y={height - margin.bottom + 20}
-              fontSize="12"
+              y={height - margin.bottom + 21}
+              fontSize={fontSize}
               textAnchor="middle"
               fill={textColor}
             >
@@ -463,7 +500,7 @@ function FscPlot({
             <text
               x={width - margin.right - 6}
               y={mapY(threshold0143) - 6}
-              fontSize="11"
+              fontSize={fontSize}
               textAnchor="end"
               fill={primaryColor}
             >
@@ -472,69 +509,49 @@ function FscPlot({
           </>
         )}
 
-        {visibleSeries.map((series, index) => (
-          <polyline
-            key={series.key}
-            fill="none"
-            stroke={palette[index % palette.length]}
-            strokeWidth="1.5"
-            points={buildPolyline(series.points, mapX, mapY)}
-          />
-        ))}
-
-        <g transform={`translate(${legendX}, ${legendY})`}>
-          <rect
-            x={0}
-            y={0}
-            width={legendWidth}
-            height={legendHeight}
-            rx={8}
-            ry={8}
-            fill={plotBg}
-            stroke={gridColor}
-          />
-          {legendSeries.length === 0 ? (
-            <text x={12} y={24} fontSize="12" fill={textColor}>
-              No visible curves
-            </text>
-          ) : (
-            legendSeries.map((series, index) => {
-              const resolutionText = formatResolution(series.resolution0143);
-              return (
-                <g
-                  key={`legend-${series.key}`}
-                  transform={`translate(10, ${18 + index * legendItemHeight})`}
-                >
-                  <line
-                    x1={0}
-                    y1={-4}
-                    x2={18}
-                    y2={-4}
-                    stroke={palette[index % palette.length]}
-                    strokeWidth="2.5"
-                  />
-                  <text x={24} y={0} fontSize="12">
-                    {`${series.label} (${resolutionText})`}
-                  </text>
-                </g>
-              );
-            })
-          )}
+        <g clipPath={`url(#${clipId})`}>
+          {visibleSeries.map((series) => (
+            <polyline
+              key={series.key}
+              fill="none"
+              stroke={series.color}
+              strokeWidth="1.75"
+              strokeLinejoin="round"
+              points={buildPolyline(series.points, mapX, mapY)}
+            />
+          ))}
         </g>
+
+        {visibleSeries.map((series, index) => {
+          const column = index % legendColumns;
+          const row = Math.floor(index / legendColumns);
+          return (
+            <g
+              key={`legend-${series.key}`}
+              transform={`translate(${margin.left + column * legendColumnWidth}, ${legendTop + row * legendItemHeight + 14})`}
+            >
+              {legendLines[index].endsWith("…") && <title>{series.label}</title>}
+              <line x1={0} y1={-5} x2={20} y2={-5} stroke={series.color} strokeWidth="2.5" />
+              <text x={28} y={0} fontSize={fontSize} fill={axisColor}>
+                {legendLines[index]}
+              </text>
+            </g>
+          );
+        })}
 
         <text
           x={(margin.left + width - margin.right) / 2}
-          y={height - 12}
-          fontSize="13"
+          y={height - margin.bottom + 46}
+          fontSize={14}
           textAnchor="middle"
-          stroke={axisColor}
+          fill={axisColor}
         >
           Resolution (Å)
         </text>
 
         <text
-          transform={`translate(18 ${(margin.top + height - margin.bottom) / 2}) rotate(-90)`}
-          fontSize="13"
+          transform={`translate(20 ${(margin.top + height - margin.bottom) / 2}) rotate(-90)`}
+          fontSize={14}
           textAnchor="middle"
           fill={axisColor}
         >
@@ -614,6 +631,7 @@ function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
     return seriesList.map((series) => ({
       key: series.key,
       label: series.label,
+      color: series.color,
       at0143: getDisplayedResolution(series, threshold0143),
       resolution0143: series.resolution0143,
       points: series.points.length,
@@ -812,7 +830,7 @@ function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
             <Divider />
 
             <Stack spacing={1}>
-              {estimates.map((item, index) => (
+              {estimates.map((item) => (
                 <Paper
                   key={item.key}
                   variant="outlined"
@@ -829,7 +847,7 @@ function FscViewer({ projectId, protocolId, outputName }: FscViewerProps) {
                           width: 10,
                           height: 10,
                           borderRadius: "999px",
-                          bgcolor: palette[index % palette.length],
+                          bgcolor: item.color,
                           flex: "0 0 auto",
                         }}
                       />
